@@ -1,0 +1,68 @@
+<h1 align="center">IINA-MediaHub</h1>
+
+<p align="center">
+  A local movie and TV library for <a href="https://iina.io/">IINA</a> on macOS.<br>
+  Browse by poster, pick an episode, and resume from the scene where you stopped.
+</p>
+
+<p align="center">
+  <strong>English</strong> · <a href="./README.zh-CN.md">简体中文</a>
+</p>
+
+![MediaHub home with a featured title, Continue Watching and TV picks](./docs/screenshots/en/home.png)
+
+## What you can do
+
+- **Find something to watch.** Browse movies and shows, search by title, filter by decade, or sort by rating. Keep favorites and create your own categories.
+- **Pick up where you left off.** Continue Watching shows the time remaining. With local artwork enabled, the thumbnail shows the scene you left.
+- **Jump to an episode.** Browse seasons, scan the stills, or use the episode picker. Pause during playback to see the episode summary and cast.
+- **Fill in missing details.** Add posters and descriptions with an optional TMDB key. You can correct a match or edit the title, year and summary yourself.
+
+## Install
+
+You need macOS 13 or later and [IINA](https://iina.io/) with plugins enabled. The local frame extractor uses the copy of libmpv inside `/Applications/IINA.app`. It supports Apple silicon and Intel Macs.
+
+1. Use an `.iinaplgz` package, or [build one from source](#build-from-source).
+2. In **IINA → Settings → Plugins**, click **+** and choose the local package. Review the requested permissions and enable **IINA-MediaHub**.
+3. Quit IINA with **⌘Q**, then open it again. Press **⌥⌘L** or choose **Plugins → Open Media Hub**.
+
+## Set up your library
+
+1. Open **Settings** in the top-right corner of the library. Under **Media Folders**, choose **Add Folder**. Use **Excluded Folders** to skip specific subfolders.
+2. For best results, include the year in movie filenames and the season and episode numbers in TV filenames. For example, `Arrival (2016).mkv` and `Friends S02E03.mkv`.
+3. For online artwork, save your [TMDB API key](https://www.themoviedb.org/settings/api) under **Artwork & Metadata**, then choose **Find Missing Details & Artwork**. Local browsing and playback work without a key.
+
+The interface follows your system language by default. You can choose English or Chinese in Settings. The choice also applies to metadata and the pause overlay.
+
+## Screenshots
+
+| TV library | Seasons and episodes |
+| :---: | :---: |
+| [![TV shows organized by poster](./docs/screenshots/en/shows.png)](./docs/screenshots/en/shows.png) | [![Series details with cast, stills and episode list](./docs/screenshots/en/series.png)](./docs/screenshots/en/series.png) |
+| **Pause overlay** | **Library settings** |
+| [![Episode information over paused video](./docs/screenshots/en/pause.png)](./docs/screenshots/en/pause.png) | [![Language, folder exclusions, local artwork and pause settings](./docs/screenshots/en/settings.png)](./docs/screenshots/en/settings.png) |
+
+## Privacy and permissions
+
+- **File system** access lets MediaHub scan selected folders and store progress, edits and artwork on this Mac. Excluded folders are skipped during indexing, frame capture and automatic lookups.
+- **Network** access lets MediaHub query TMDB by title, year or ID and download artwork. Videos stay on your Mac. Your API key is saved in plain text in the plugin’s local `access.json`. Keep that file private.
+- **Video overlay** access displays details when you pause. You can change the delay or disable the overlay. Automatic identification of videos outside the library has its own switch.
+
+> If you enable **Show only the library when IINA starts**, turn it off before disabling or uninstalling MediaHub. This restores your previous IINA startup action.
+
+## Build from source
+
+Install Xcode Command Line Tools, Python 3.9+, Node.js 18+ and compatible libmpv development headers. Run the following from the repository root.
+
+```sh
+python3 build.py
+node --test tests/runtime.cjs
+```
+
+The build looks for `mpv/client.h` under `/opt/homebrew/include` and `/usr/local/include`. For another location, run `MPV_INCLUDE_DIR=/path/to/include python3 build.py`. The installable package is in `dist/`. Tests use simulated IINA APIs and require no TMDB key.
+
+## Credits
+
+IINA-MediaHub is an independent plugin by [ztygalaxy](https://tyzhang.top) for [IINA](https://iina.io/). This product uses the [TMDB](https://www.themoviedb.org/) API but is not endorsed or certified by TMDB.
+
+[Third-party notice](./notices/third-party-LICENSE) · [mpv notice](./notices/mpv-LICENSE) · [简体中文](./README.zh-CN.md)

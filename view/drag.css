@@ -1,0 +1,279 @@
+html,
+body,
+body * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+body input:not([type='checkbox']),
+body textarea,
+body [contenteditable='true'] {
+  -webkit-user-select: text;
+  user-select: text;
+  cursor: text;
+}
+
+#iina-cinema img,
+#overlay img,
+#iina-cinema svg,
+#overlay svg {
+  pointer-events: none;
+}
+button,
+a,
+select,
+label,
+input,
+textarea,
+.tile,
+#identity,
+summary,
+nav,
+.switches {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+.pause-controls h3 {
+  margin-top: 0;
+}
+.pause-controls .launch-row {
+  margin: 15px 0;
+}
+.pause-controls .row {
+  gap: 20px;
+}
+#settings-window #pause-delay {
+  min-width: 120px;
+}
+#settings-window .pause-controls p {
+  margin: 13px 0 0;
+}
+#iina-cinema .cin .search-wrap:before {
+  content: none;
+}
+#iina-cinema .cin #search {
+  color: #fff !important;
+  -webkit-text-fill-color: #fff;
+  caret-color: white;
+  background: #ffffff0c;
+  border: 1px solid #ffffff2e;
+  padding: 0 16px 0 52px;
+  height: 48px;
+  line-height: normal;
+  font-size: 16px;
+  border-radius: 13px;
+}
+#iina-cinema .cin #search::placeholder {
+  color: #d0d1d5;
+  -webkit-text-fill-color: #d0d1d5;
+  opacity: 0.85;
+}
+#iina-cinema .cin .search-wrap .search-submit {
+  position: absolute;
+  left: 3px;
+  top: 2px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 11px;
+  color: white;
+  z-index: 1;
+}
+#iina-cinema .cin .search-submit svg {
+  width: 25px;
+  height: 25px;
+}
+#iina-cinema .cin .search-submit:hover {
+  background: #ffffff18;
+}
+#iina-cinema .cin .quick button:first-child svg {
+  width: 26px;
+  height: 26px;
+}
+#iina-cinema .cin .filter-group {
+  gap: 10px;
+}
+#iina-cinema .cin .filter-group label,
+#iina-cinema .cin .filter-group select,
+#iina-cinema .cin .filter-group option,
+#iina-cinema .cin #clear-filters,
+#iina-cinema .cin .wall-head .counter,
+#iina-cinema .cin #custom-category,
+body select {
+  color: #fff !important;
+  -webkit-text-fill-color: #fff;
+  font-size: 14px;
+}
+#iina-cinema .cin .filter-group select,
+#iina-cinema .cin #custom-category,
+body select {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 38px;
+  line-height: 18px;
+  padding: 0 32px 0 13px;
+  border: 1px solid #ffffff25;
+  border-radius: 10px;
+  background: #222329
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' stroke='white' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E")
+    no-repeat right 9px center/16px;
+  cursor: pointer;
+}
+body select {
+  color-scheme: dark;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.edit-category select {
+  width: 100%;
+}
+.edit-category label {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+#settings-window .settings-collections select {
+  max-width: min(250px, 100%);
+}
+#settings-window .settings-collections button {
+  min-height: 38px;
+}
+#iina-cinema .cin #sort {
+  min-width: 177px;
+}
+#iina-cinema .cin #year-filter {
+  min-width: 119px;
+}
+#iina-cinema .cin #clear-filters {
+  height: 38px;
+}
+#iina-cinema .cin #search:focus {
+  outline: 2px solid #ffffff70;
+  outline-offset: 2px;
+}
+#iina-cinema .cin .tools {
+  gap: 18px;
+}
+@container (max-width:900px) {
+  #iina-cinema .cin .search-wrap {
+    min-width: 100%;
+    max-width: 100%;
+  }
+}
+@container (max-width:520px) {
+  #iina-cinema .cin .filter-group {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 9px;
+  }
+  #iina-cinema .cin #year-filter,
+  #iina-cinema .cin #sort {
+    width: 100%;
+    max-width: none;
+  }
+}
+.file-info {
+  margin-top: 18px;
+  font-size: 13px;
+  color: #e8e9ec;
+}
+.file-info h3 {
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 600;
+  color: white;
+}
+.file-info .advanced-body {
+  display: block;
+  color: #dddee4;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+.excluded-area {
+  border-top: 1px solid #ffffff18;
+  margin: 20px 0 0;
+  padding-top: 16px;
+}
+.excluded-area h3 {
+  margin: 0;
+}
+.excluded-area .row {
+  gap: 14px;
+}
+.excluded-area p {
+  margin: 6px 0 13px !important;
+}
+#exclude-count {
+  color: #a2a5af;
+  font-size: 12px;
+}
+.excluded-path {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 10px;
+  gap: 12px;
+  padding: 9px 12px;
+  background: #ffffff08;
+  border-radius: 10px;
+}
+.excluded-path span {
+  overflow-wrap: anywhere;
+  color: #eee;
+  font-size: 13px;
+}
+
+/* The page and the two sheets fill their bounds even on Macs set to
+   "Always show scroll bars". The thumb floats entirely inside the picture. */
+:is(html, body, .modal, #settings-window, .report) {
+  scrollbar-width: none;
+  scrollbar-gutter: auto;
+}
+:is(html, body, .modal, #settings-window, .report)::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+.cinema-thumb {
+  position: fixed;
+  z-index: 100;
+  top: 0;
+  left: 0;
+  width: 15px;
+  opacity: 0;
+  pointer-events: none;
+  touch-action: none;
+  transition: opacity 0.21s ease-out;
+}
+.cinema-thumb:before {
+  content: '';
+  position: absolute;
+  inset: 0 5px;
+  border-radius: 10px;
+  background: rgba(245, 247, 255, 0.56);
+  box-shadow: 0 0 2px #0004;
+}
+.cinema-thumb.visible {
+  opacity: 1;
+  pointer-events: auto;
+  transition-duration: 0s;
+}
+.cinema-thumb:hover:before,
+.cinema-thumb.dragging:before {
+  inset: 0 4px;
+  background: #fffd;
+}
+body:has(.overlay:not([hidden]), dialog[open]) > .cinema-thumb {
+  display: none;
+}
+#iina-cinema .cin .top:after {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: clamp(65px, calc(2.1cqw + 44px), 82px);
+  z-index: -1;
+  touch-action: none;
+}
+html.window-moving,
+html.window-moving * {
+  cursor: grabbing !important;
+}

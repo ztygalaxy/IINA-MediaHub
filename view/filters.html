@@ -1,0 +1,24 @@
+<div class="search-wrap">
+  <input
+    type="search"
+    id="search"
+    placeholder="搜索电影和剧集…"
+    aria-label="搜索媒体库"
+    autocomplete="off"
+  />
+</div>
+<div class="filter-group">
+  <label for="sort">排序</label>
+  <select id="sort" aria-label="选择排序方式">
+    <option value="featured">有资料的影片优先</option>
+    <option value="title-asc">片名正序</option>
+    <option value="title-desc">片名倒序</option>
+    <option value="year-desc">最新上映优先</option>
+    <option value="year-asc">最早上映优先</option>
+    <option value="rating-desc">评分从高到低</option>
+    <option value="rating-asc">评分从低到高</option>
+  </select>
+  <label for="year-filter">年代</label
+  ><select id="year-filter" aria-label="按上映年代筛选"></select>
+  <button id="clear-filters">重置</button>
+</div>

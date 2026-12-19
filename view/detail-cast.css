@@ -1,0 +1,131 @@
+.detail-cast {
+  position: relative;
+  max-width: 650px;
+  margin: -10px 0 17px;
+  text-shadow: 0 1px 5px #000a;
+}
+.detail-cast[hidden],
+.detail-cast button[hidden] {
+  display: none !important;
+}
+.cast-track {
+  list-style: none;
+  display: flex;
+  gap: 30px;
+  align-items: center;
+  margin: 0;
+  padding: 4px 1px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: 1px;
+}
+.cast-track::-webkit-scrollbar {
+  display: none;
+}
+.detail-cast:has(.cast-next:not([hidden])) .cast-track {
+  -webkit-mask-image: linear-gradient(to left, transparent 5px, #000 38px);
+}
+.detail-cast:has(.cast-prev:not([hidden])) .cast-track {
+  -webkit-mask-image: linear-gradient(to right, transparent 5px, #000 38px);
+}
+.detail-cast:has(.cast-prev:not([hidden])):has(.cast-next:not([hidden])) .cast-track {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 5px,
+    #000 38px,
+    #000 calc(100% - 38px),
+    transparent calc(100% - 5px)
+  );
+}
+.detail-cast button:is(.cast-prev, .cast-next) {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 25px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  opacity: 0.7;
+  background: none;
+  border: 0;
+}
+.detail-cast button:is(:hover, :focus-visible) {
+  opacity: 1;
+}
+.cast-prev {
+  left: -4px;
+}
+.cast-next {
+  right: -4px;
+}
+.detail-cast svg {
+  width: 21px;
+  height: 21px;
+  filter: drop-shadow(0 1px 3px #000);
+}
+.cast-person {
+  flex: none;
+  max-width: 178px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  scroll-snap-align: start;
+}
+.cast-portrait {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  overflow: hidden;
+  color: #eeeef1;
+  font-size: 15px;
+  font-weight: 600;
+  border-radius: 50%;
+  background: linear-gradient(150deg, #565963, #2f313a);
+  box-shadow:
+    0 0 0 1px #ffffff30,
+    0 2px 4px #0003;
+}
+.cast-portrait img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 42%;
+}
+.cast-caption {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+  line-height: 1.25;
+}
+.cast-caption > * {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.cast-caption b {
+  font-size: 13px;
+  font-weight: 640;
+  color: #fff;
+}
+.cast-caption span {
+  font-size: 12px;
+  color: #c8c8ce;
+}
+@media (max-width: 760px) {
+  .cast-track {
+    gap: 22px;
+  }
+  .cast-portrait {
+    width: 34px;
+    height: 34px;
+  }
+}

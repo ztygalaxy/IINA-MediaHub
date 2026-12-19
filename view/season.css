@@ -1,0 +1,325 @@
+/* Season layers sit above the show's normal artwork, below the gradient. */
+.season-cover,
+.season-background {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.season-background {
+  left: 20%;
+  z-index: -2;
+}
+.season-cover {
+  border-radius: inherit;
+}
+.season-background img,
+.season-cover img,
+.episode-thumb img,
+.scene-shot img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  position: absolute;
+  inset: 0;
+  object-fit: cover;
+  opacity: 0;
+  transition: transform 0.25s ease;
+}
+.season-background img {
+  object-position: 50% 38%;
+}
+.season-background.loaded img,
+.season-cover.loaded img,
+.episode-thumb.loaded img,
+.scene-shot.loaded img {
+  opacity: 1;
+}
+.modal-head:has(.season-background.loaded)::before {
+  background:
+    linear-gradient(90deg, #101114 9%, #101114cf 33%, #10111485 62%, #10111433),
+    linear-gradient(0deg, #141519 1%, #14151959 40%, transparent 93%);
+}
+.modal-head .detail-copy {
+  position: relative;
+  z-index: 1;
+}
+.modal-head .eyebrow {
+  text-shadow: 0 1px 7px #0009;
+}
+.modal-head .detail-meta,
+.modal-head .detail-description {
+  text-shadow: 0 1px 5px #000a;
+}
+.scene-strip {
+  position: relative;
+  margin: -6px -4px 14px;
+  min-width: 0;
+}
+.scene-track {
+  display: flex;
+  align-items: center;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: 4px;
+  overscroll-behavior-x: contain;
+  gap: 10px;
+  padding: 5px 4px;
+}
+.scene-track::-webkit-scrollbar {
+  display: none;
+}
+.scene-strip .scene-shot,
+.episode-row .episode-thumb {
+  position: relative;
+  padding: 0;
+  min-width: 0;
+  border-radius: 9px;
+  border: 0;
+  background: linear-gradient(120deg, #2b2e34, #1c1e23);
+  overflow: hidden;
+  color: #fff;
+  aspect-ratio: 16 / 9;
+  isolation: isolate;
+  display: block;
+}
+.scene-strip .scene-shot {
+  flex: 0 0 clamp(112px, 19%, 185px);
+  scroll-snap-align: start;
+  transition: opacity 0.18s;
+  opacity: 0.8;
+}
+.scene-strip .scene-shot:is(:hover, :focus-visible, [aria-pressed='true']) {
+  opacity: 1;
+}
+.scene-strip .scene-shot[aria-pressed='true'] {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+.scene-strip .scene-shot:hover img,
+.episode-row .episode-thumb:hover img {
+  transform: scale(1.055);
+}
+.scene-strip button:is(.scene-prev, .scene-next) {
+  position: absolute;
+  z-index: 2;
+  top: 5px;
+  bottom: 5px;
+  width: 36px;
+  padding: 0;
+  border: 0;
+  background: linear-gradient(to right, #0d1016ca, transparent);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  opacity: 0.45;
+  transition: opacity 0.18s;
+  border-radius: 8px;
+}
+.scene-strip .scene-prev {
+  left: 0;
+}
+.scene-strip .scene-next {
+  right: 0;
+  background: linear-gradient(to left, #0d1016d9, transparent) !important;
+}
+.scene-strip .scene-prev svg,
+.scene-strip .scene-next svg {
+  width: 23px;
+  height: 23px;
+  filter: drop-shadow(0 1px 5px #000c);
+}
+.scene-strip:is(:hover, :focus-within) button:is(.scene-prev, .scene-next) {
+  opacity: 1;
+}
+.scene-strip[hidden],
+.scene-strip button[hidden] {
+  display: none !important;
+}
+.episode-row {
+  padding: 10px 13px 10px 10px;
+}
+.episode-row .episode-thumb {
+  flex: 0 0 clamp(100px, 13.5vw, 146px);
+  width: clamp(100px, 13.5vw, 146px);
+  align-self: center;
+}
+.episode-thumb .episode-num {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  min-width: 25px;
+  height: 20px;
+  width: auto;
+  line-height: 1;
+  background: #090b0ec7;
+  border-radius: 6px;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  color: #fff;
+  padding: 0 6px;
+  -webkit-backdrop-filter: blur(9px);
+  backdrop-filter: blur(9px);
+  box-shadow: 0 1px 3px #0002;
+}
+.episode-thumb > svg {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 24px;
+  height: 24px;
+  transform: translate(-50%, -50%);
+  opacity: 0;
+  transition: opacity 0.18s;
+  filter: drop-shadow(0 1px 4px #000b);
+}
+.episode-thumb:is(:hover, :focus-visible) > svg {
+  opacity: 1;
+}
+.episode-thumb[data-source='empty'] .episode-num {
+  font-size: 14px;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.episode-thumb::after,
+.scene-shot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px #ffffff16;
+}
+@media (max-width: 760px) {
+  .scene-track {
+    gap: 8px;
+  }
+  .scene-track .scene-shot {
+    flex-basis: clamp(104px, 26%, 148px);
+  }
+  .episode-row {
+    padding: 8px;
+    gap: 9px;
+  }
+  .episode-row .episode-thumb {
+    flex-basis: 105px;
+    width: 105px;
+  }
+  .episode-thumb .episode-num {
+    left: 5px;
+    top: 5px;
+    height: 17px;
+    font-size: 10px;
+    min-width: 21px;
+    padding-inline: 4px;
+  }
+}
+@media (max-width: 575px) {
+  .episode-row .episode-thumb {
+    flex-basis: clamp(75px, 23vw, 103px);
+    width: clamp(75px, 23vw, 103px);
+  }
+  .episode-row .episode-title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+  .episode-row .ep-play {
+    display: none;
+  }
+  .season-tabs {
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .season-tabs .season-pill {
+    padding: 8px 10px;
+    white-space: nowrap;
+  }
+  .episode-thumb > svg {
+    opacity: 0.85;
+    width: 17px;
+    height: 17px;
+  }
+  .episode-row .episode-more button.sm {
+    padding: 7px;
+  }
+  .season-background {
+    left: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scene-shot img,
+  .episode-thumb img,
+  .season-background img,
+  .season-cover img {
+    transition: none;
+  }
+}
+.movie-gallery {
+  padding-top: 18px;
+  margin-top: 3px;
+  border-top: 1px solid #ffffff18;
+}
+.movie-gallery h3 {
+  font-size: 18px;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+  margin: 0 0 15px;
+}
+.movie-gallery .scene-strip {
+  margin-bottom: 8px;
+}
+.movie-gallery .scene-track .scene-shot {
+  flex-basis: clamp(148px, 23.8%, 222px);
+}
+.movie-gallery .scene-track .scene-shot:only-child {
+  flex-basis: clamp(190px, 34%, 325px);
+}
+.movie-gallery[hidden] {
+  display: none;
+}
+.movie-gallery + .file-info {
+  margin-top: 16px;
+}
+.episode-more > button[aria-expanded='true'] {
+  background: #ffffff30;
+  color: #fff;
+}
+.episode-row .episode-more .ep-menu {
+  bottom: auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 5px;
+  min-width: 138px;
+  border-radius: 13px;
+  background: #28282ff7;
+  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
+  border: 1px solid #ffffff24;
+  box-shadow:
+    0 8px 28px #0008,
+    0 1px 4px #0004;
+}
+.episode-row .episode-more .ep-menu button.sm {
+  display: block;
+  width: 100%;
+  text-align: left;
+  font-size: 13px;
+  padding: 8px 11px;
+  line-height: 1.3;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #f5f5f7;
+  box-shadow: none;
+  transform: none;
+}
+.episode-row .episode-more .ep-menu button.sm:is(:focus-visible, :hover) {
+  background: #ffffff19;
+  color: white;
+}

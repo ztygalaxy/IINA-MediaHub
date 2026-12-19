@@ -1,0 +1,53 @@
+<section class="settings-card">
+  <h3>海报与影视资料</h3>
+  <p>按片名和年份向 TMDB 查询，视频留在本机。密钥保存在这台 Mac 的插件数据目录中。</p>
+  <div class="row settings-key">
+    <input
+      type="password"
+      id="token"
+      autocomplete="off"
+      spellcheck="false"
+      aria-label="TMDB API 密钥"
+      placeholder="TMDB API 密钥"
+    />
+    <button class="sm" id="save-token">保存</button><button class="secondary sm" id="erase-token">移除</button>
+  </div>
+  <p id="key-state" class="settings-state" role="status"></p>
+  <div class="row settings-actions">
+    <button id="enrich" class="secondary sm">✦ 补全资料和海报</button
+    ><a href="https://www.themoviedb.org/settings/api">申请免费密钥 ↗</a>
+  </div>
+</section>
+<section class="settings-card">
+  <h3>分类管理</h3>
+  <p>可以给片库添加自定分类，再到影片详情的“编辑资料”中调整归属。</p>
+  <div class="row settings-collections">
+    <select id="manage-category" aria-label="选择分类"></select
+    ><button class="secondary sm" id="rename">重命名</button>
+    <button class="secondary sm" id="new-category">新建</button>
+    <button class="secondary sm" id="delete-category">删除</button>
+  </div>
+</section>
+<section class="settings-card whole">
+  <h3>启动方式</h3>
+  <div class="launch-row">
+    <input id="launch-only" class="launch-switch" type="checkbox" role="switch" /><label
+      for="launch-only"
+      >启动 IINA 时只显示媒体库</label
+    >
+  </div>
+  <p id="launch-note">
+    下次启动时直接进入片库。开启后，插件会保存 IINA
+    的启动选项并改为“不执行任何操作”。停用或卸载前，请先关闭此开关以恢复设置。
+  </p>
+  <div id="launch-state" class="settings-state" role="status"></div>
+</section>
+<details class="settings-advanced whole">
+  <summary>高级选项 <span>诊断、日志与手动添加文件夹</span></summary>
+  <div class="row">
+    <button class="secondary" id="manual">输入文件夹路径</button
+    ><button class="secondary" id="diagnose">运行诊断</button
+    ><button class="secondary" id="toggle-report">查看日志</button>
+  </div>
+  <pre class="report" hidden id="report"></pre>
+</details>

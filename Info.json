@@ -1,0 +1,42 @@
+{
+  "name": "IINA-MediaHub",
+  "identifier": "top.tyzhang.plugin.iinamediahub",
+  "version": "1.0.0",
+  "author": {
+    "name": "ztygalaxy",
+    "url": "https://tyzhang.top"
+  },
+  "description": "Browse local films and series, pick up where you left off and see episode details when you pause.",
+  "entry": "main.js",
+  "globalEntry": "global.js",
+  "preferencesPage": "preferences.html",
+  "preferenceDefaults": {
+    "cinemaLanguage": "auto",
+    "libraryOnlyLaunch": false
+  },
+  "permissions": [
+    "file-system",
+    "network-request",
+    "video-overlay"
+  ],
+  "allowedDomains": [
+    "api.themoviedb.org",
+    "image.tmdb.org",
+    "www.themoviedb.org"
+  ],
+  "localized": {
+    "zh": {
+      "name": "IINA-MediaHub",
+      "description": "把本地电影和剧集整理成海报墙，接着上次的进度看，暂停时查看本集简介和演员。"
+    },
+    "zh-Hans": {
+      "name": "IINA-MediaHub",
+      "description": "把本地电影和剧集整理成海报墙，接着上次的进度看，暂停时查看本集简介和演员。"
+    },
+    "zh-Hant": {
+      "name": "IINA-MediaHub",
+      "description": "將本機電影和影集整理成海報牆，接續上次的進度，暫停時查看本集簡介與演員。"
+    }
+  },
+  "ghRepo": "ztygalaxy/IINA-MediaHub"
+}

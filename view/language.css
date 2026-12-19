@@ -1,0 +1,77 @@
+#settings-window .language-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+#settings-window .language-setting h3 {
+  margin-bottom: 4px;
+}
+#settings-window .language-setting p {
+  margin: 0;
+}
+#settings-window #language-mode {
+  min-width: min(164px, 100%);
+}
+#settings-window #token.has-saved-key::placeholder {
+  color: #e7e7ed;
+  -webkit-text-fill-color: currentColor;
+  opacity: 1;
+  font:
+    14px ui-monospace,
+    monospace;
+  letter-spacing: 0.025em;
+}
+#settings-window .settings-key {
+  flex-wrap: wrap;
+}
+#settings-window #token.has-saved-key {
+  min-width: min(212px, 100%);
+}
+html:lang(en) #settings-window :is(.settings-key, .settings-collections, .settings-actions) {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+html:lang(en) #settings-window #manage-category {
+  min-width: 128px;
+}
+html:lang(en) #iina-cinema .cin .top nav button {
+  min-width: 0;
+  max-width: none;
+  padding-inline: clamp(10px, 1.45cqw, 23px);
+  font-size: clamp(12px, 1.3cqw, 16px);
+  letter-spacing: 0;
+}
+html:lang(en) #iina-cinema .cin .story h1 {
+  letter-spacing: -0.02em;
+}
+html:lang(en) #iina-cinema .cin .story .action {
+  white-space: nowrap;
+}
+html:lang(en) #iina-cinema .cin .sec {
+  font-size: clamp(15px, 1.7cqw, 26px);
+  letter-spacing: -0.024em;
+}
+html:lang(en) .detail-actions {
+  flex-wrap: wrap;
+}
+@container (max-width:620px) {
+  html:lang(en) #identity {
+    display: none;
+  }
+  html:lang(en) #iina-cinema .cin .top {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  html:lang(en) #iina-cinema .cin .top nav button {
+    padding-inline: clamp(5px, 1.65cqw, 10px);
+  }
+  html:lang(en) #iina-cinema .cin .quick {
+    gap: 6px;
+  }
+  html:lang(en) #iina-cinema .cin .quick .round {
+    width: 32px;
+  }
+}

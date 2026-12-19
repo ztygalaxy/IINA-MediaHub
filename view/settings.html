@@ -1,0 +1,86 @@
+<dialog id="settings-window" aria-labelledby="settings-title">
+  <div class="settings-top">
+    <h2 id="settings-title">媒体库设置</h2>
+    <button class="secondary round" id="settings-close" aria-label="关闭设置">×</button>
+  </div>
+  <div class="settings-body">
+    <section class="settings-card whole language-setting">
+      <div>
+        <h3><label for="language-mode">界面语言</label></h3>
+        <p>影片资料、分集简介和暂停信息会跟随此选项。</p>
+      </div>
+      <select id="language-mode">
+        <option value="auto">跟随系统</option>
+        <option value="zh" lang="zh-CN">中文</option>
+        <option value="en" lang="en-US">English</option>
+      </select>
+    </section>
+
+    <section class="settings-card whole">
+      <h3>影片文件夹</h3>
+      <div id="folders" class="folder-row"></div>
+      <div class="row">
+        <button id="add">＋ 添加文件夹</button><button id="refresh" class="secondary">↻ 刷新片库</button>
+      </div>
+      <div class="excluded-area">
+        <div class="row">
+          <h3>排除文件夹</h3>
+          <span id="exclude-count"></span>
+        </div>
+        <p>
+          跳过所选文件夹及所有子文件夹。不会索引、显示、取帧或自动查询其中的视频。取消排除后可重新收录，原文件保持不变。
+        </p>
+        <div id="excluded-list"></div>
+        <button id="exclude-folder" class="secondary">＋ 排除文件夹</button>
+      </div>
+    </section>
+    <section class="settings-card whole">
+      <h3>本地封面</h3>
+      <div class="launch-row">
+        <input type="checkbox" role="switch" class="launch-switch" id="use-frames" /><label
+          for="use-frames"
+          >缺图时从本地视频提取封面和剧照</label
+        >
+      </div>
+      <p>
+        「继续观看」显示上次停下的画面。电影缺少 TMDB 剧照时，打开详情会从视频中提取 6
+        帧。图片仅缓存在这台 Mac 上，未下载的 iCloud 文件会跳过。
+      </p>
+      <p>片库连续 14 天找不到影片时，自动清除该影片的缓存。保留收藏、播放进度和手动编辑的资料。</p>
+      <button id="clear-frames" class="secondary sm">清除取帧缓存</button
+      ><span id="frame-note" role="status"></span>
+    </section>
+    <section class="settings-card whole pause-controls">
+      <h3>暂停时的影片信息</h3>
+      <div class="launch-row">
+        <input type="checkbox" role="switch" class="launch-switch" id="pause-on" /><label for="pause-on"
+          >暂停时显示影片信息</label
+        >
+      </div>
+      <div class="launch-row">
+        <input type="checkbox" role="switch" class="launch-switch" id="pause-external" /><label
+          for="pause-external"
+          >自动识别媒体库外的视频</label
+        >
+      </div>
+      <div class="row">
+        <label for="pause-delay">显示延迟</label
+        ><select id="pause-delay">
+          <option value="0">立即</option>
+          <option value="0.5">0.5 秒</option>
+          <option value="1">1 秒</option>
+          <option value="2">2 秒</option>
+          <option value="3">3 秒</option>
+          <option value="5">5 秒</option>
+        </select>
+      </div>
+      <p>
+        使用下方的 TMDB
+        密钥，优先读取本机片库和分集资料。需要联网时会按片名、年份或影片编号查询。库外视频只在打开时识别，不会自动加入片库。
+      </p>
+    </section>
+
+    <!-- options -->
+    <!-- credits -->
+  </div>
+</dialog>

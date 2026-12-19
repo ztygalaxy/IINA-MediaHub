@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>IINA-MediaHub</title>
+    <style>
+      body {
+        font:
+          13px/1.5 -apple-system,
+          sans-serif;
+        color: inherit;
+        margin: 12px 16px;
+      }
+      h2 {
+        font-size: 15px;
+        margin: 0 0 4px;
+      }
+      p {
+        margin: 5px 0 12px;
+      }
+      fieldset {
+        border: 0;
+        border-top: 1px solid #8884;
+        padding: 10px 0;
+        margin: 0;
+      }
+      legend {
+        float: left;
+        margin-right: 15px;
+        padding: 0;
+        font-weight: 600;
+      }
+      label {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        margin-right: 10px;
+      }
+      input {
+        margin: 0;
+      }
+      #note {
+        font-size: 12px;
+        opacity: 0.74;
+        margin-left: 18px;
+      }
+    </style>
+  </head>
+  <body>
+    <h2>IINA-MediaHub</h2>
+    <p id="intro">
+      按 ⌥⌘L
+      打开媒体库，在右上角的设置中添加影片文件夹。电影按海报浏览，剧集按季选看。下次打开时，可以从“继续观看”接着播放。
+    </p>
+    <fieldset>
+      <legend id="language">界面语言</legend>
+      <label
+        ><input type="radio" name="cinemaLanguage" value="auto" data-pref-key /><span id="system"
+          >跟随系统</span
+        ></label
+      >
+      <label><input type="radio" name="cinemaLanguage" value="zh" data-pref-key />中文</label>
+      <label><input type="radio" name="cinemaLanguage" value="en" data-pref-key />English</label>
+    </fieldset>
+    <label
+      ><input type="checkbox" data-pref-key="libraryOnlyLaunch" /><span id="startup"
+        >启动 IINA 时只显示媒体库</span
+      ></label
+    >
+    <p id="note">
+      从下次启动起，媒体库会代替欢迎窗口。插件会记住 IINA
+      原有的启动选项，再将其设为“不执行任何操作”。停用或卸载前，请先取消勾选以恢复原设置。
+    </p>
+    <script>
+      const copy = {
+        intro:
+          'Open the library with ⌥⌘L and add a video folder in Settings at the top right. Browse films by poster, pick a season or return to Continue Watching to resume playback.',
+        language: 'Language',
+        system: 'System',
+        startup: 'Open only the library when IINA starts',
+        note: 'From the next launch, the library opens in place of the welcome window. IINA-MediaHub saves your IINA startup action and sets it to Do Nothing. Clear this option before disabling or uninstalling the plugin to restore your setting.',
+      };
+      const labels = Object.keys(copy).map((id) => document.getElementById(id));
+      const local = labels.map((element) => element.textContent);
+      function translate() {
+        const mode = document.querySelector('input[name=cinemaLanguage]:checked')?.value;
+        const chinese =
+          mode === 'zh' ||
+          (mode !== 'en' && /^zh/i.test(navigator.languages?.[0] || navigator.language));
+        document.documentElement.lang = chinese ? 'zh-CN' : 'en-US';
+        labels.forEach((element, i) => (element.textContent = chinese ? local[i] : copy[element.id]));
+      }
+      document.addEventListener('change', translate);
+      window.addEventListener('load', () => setTimeout(translate, 0));
+      translate();
+    </script>
+  </body>
+</html>

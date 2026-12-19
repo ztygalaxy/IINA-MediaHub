@@ -1,0 +1,54 @@
+// IINA 通过 JavaScript 字符串传递消息。转义模板分隔符后再交给 WebKit。
+function post(event, payload) {
+  const json = JSON.stringify(payload ?? null);
+  const p = json.replace(/\x60/g, '\\u0060').replace(/\$/g, '\\u0024');
+  win.postMessage(event, { p });
+}
+function visibleWatch() {
+  if (!excluded.length) return watchState;
+  const records = {};
+  for (const path in watchState) if (!skipPath(path)) records[path] = watchState[path];
+  return records;
+}
+function sendWatch() {
+  post('watch', { watch: visibleWatch() });
+}
+function progressInfo() {
+  return { errors, busy, loadingMeta, metaProgress };
+}
+function sendProgress() {
+  post('progress', progressInfo());
+}
+function send() {
+  post('library', {
+    ...progressInfo(),
+    items,
+    roots,
+    categories,
+    excluded,
+    report,
+    meta: displayMeta(),
+    manualMeta,
+    hasKey: Boolean(tmdbKey),
+    watch: visibleWatch(),
+    launch: launchState(),
+    cinema: cinemaState(),
+  });
+}
+let refreshScheduled = false;
+function sendSoon() {
+  if (refreshScheduled) return;
+  refreshScheduled = true;
+  setTimeout(() => {
+    refreshScheduled = false;
+    send();
+  }, 300);
+}
+function requestHiddenTitleBar() {
+  const chrome = { resizable: true, title: hubTitle(), hideTitleBar: true, fullSizeContentView: true };
+  try {
+    win.setProperty(chrome);
+  } catch (_) {
+    log(tr('无法隐藏标题栏　'));
+  }
+}
