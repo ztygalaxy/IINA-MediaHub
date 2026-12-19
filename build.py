@@ -70,8 +70,8 @@ def assemble(out):
             raise ValueError(f'Expected exactly one {slot}')
         body = body.replace(slot, source('view/' + name + '.html'))
     links = re.findall(r'href="(https://[^"]+)"', body)
-    if 'https://github.com/' + CONFIG['ghRepo'] not in links:
-        raise ValueError('Project link mismatch')
+    if CONFIG['ghRepo'] != CONFIG['author']['name'] + '/' + CONFIG['name']:
+        raise ValueError('Project repository does not match the manifest')
     helper = '~/Library/Application Support/com.colliderli.iina/plugins/' + BUNDLE + '/cinema-still'
     constants = f'const publicLinks={json.dumps(links)}, helperLocation={json.dumps(helper)};\n'
     locale = 'const EN=' + source('shared/en.json') + ';\n' + join('shared', 'locale episodes')

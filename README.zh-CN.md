@@ -1,5 +1,7 @@
 <h1 align="center">IINA-MediaHub</h1>
 
+<p align="center">作者 <a href="https://tyzhang.top">ztygalaxy</a></p>
+
 <p align="center">
   为 macOS 上的 <a href="https://iina.io/">IINA</a> 添加本地影视库。<br>
   看海报选电影，按季追剧，从上次停下的画面接着看。
@@ -63,6 +65,10 @@ node --test tests/runtime.cjs
 
 ## 致谢
 
-IINA-MediaHub 是 [ztygalaxy](https://tyzhang.top) 为 [IINA](https://iina.io/) 独立开发的插件。本插件使用 [TMDB](https://www.themoviedb.org/) API，未经 TMDB 认可或认证。
+- [Episode Info](https://github.com/Zain-Imam/iina-episode-info)　暂停信息卡的布局参考了 Zain Imam 的设计。
+- [IINA Library](https://github.com/monroedb/IINA-library)　媒体库功能源自 monroedb 的开源项目。
+- [TMDB](https://www.themoviedb.org/)　提供电影和剧集资料、海报与剧照。
+
+本插件使用 TMDB API，未经 TMDB 认可或认证。
 
 [第三方许可](./notices/third-party-LICENSE) · [mpv 许可](./notices/mpv-LICENSE) · [English](./README.md)

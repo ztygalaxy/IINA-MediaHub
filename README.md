@@ -1,5 +1,7 @@
 <h1 align="center">IINA-MediaHub</h1>
 
+<p align="center">By <a href="https://tyzhang.top">ztygalaxy</a></p>
+
 <p align="center">
   A local movie and TV library for <a href="https://iina.io/">IINA</a> on macOS.<br>
   Browse by poster, pick an episode, and resume from the scene where you stopped.
@@ -63,6 +65,10 @@ The build looks for `mpv/client.h` under `/opt/homebrew/include` and `/usr/local
 
 ## Credits
 
-IINA-MediaHub is an independent plugin by [ztygalaxy](https://tyzhang.top) for [IINA](https://iina.io/). This product uses the [TMDB](https://www.themoviedb.org/) API but is not endorsed or certified by TMDB.
+- [Episode Info](https://github.com/Zain-Imam/iina-episode-info) by Zain Imam inspired the layout of the pause overlay.
+- [IINA Library](https://github.com/monroedb/IINA-library) by monroedb provided the foundation for the local media library.
+- [TMDB](https://www.themoviedb.org/) provides movie and TV metadata, posters and stills.
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 [Third-party notice](./notices/third-party-LICENSE) · [mpv notice](./notices/mpv-LICENSE) · [简体中文](./README.zh-CN.md)

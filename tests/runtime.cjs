@@ -66,8 +66,6 @@ function setup(storage = {}, settings = {}) {
 test('manifest, entry points and public links agree', () => {
   assert.equal(info.identifier, 'top.tyzhang.plugin.iinamediahub');
   assert.equal(info.ghRepo, info.author.name + '/' + info.name);
-  const library = read('library.html');
-  assert(library.includes('https://github.com/' + info.ghRepo));
   for (const file of ['library.html', 'pause.html', info.preferencesPage]) {
     const html = read(file);
     const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
@@ -76,6 +74,22 @@ test('manifest, entry points and public links agree', () => {
   }
   const { run } = setup();
   assert(run('helperLocation').endsWith(info.identifier + '.iinaplugin/cinema-still'));
+});
+test('credits link to exactly three projects and reject unknown links', async () => {
+  const html = read('library.html').split('id="about-credits"')[1].split('</section>')[0];
+  const links = [...html.matchAll(/href="([^"]+)"[\s\S]*?<strong>([^<]+)<\/strong>/g)];
+  assert.deepEqual(links.map(([, url, label]) => [label, url]), [
+    ['Episode Info', 'https://github.com/Zain-Imam/iina-episode-info'],
+    ['IINA Library', 'https://github.com/monroedb/IINA-library'],
+    ['TMDB', 'https://www.themoviedb.org/'],
+  ]);
+  assert(!html.includes(info.author.name));
+  const { handlers, iina } = setup();
+  const opened = [];
+  iina.utils.open = (url) => opened.push(url);
+  for (const [, url] of links) await handlers['open-url']({ url });
+  await handlers['open-url']({ url: 'https://invalid.example/' });
+  assert.deepEqual(opened, links.map(([, url]) => url));
 });
 test('corrupt JSON is preserved across subsequent writes', async () => {
   const { storage, handlers, run } = setup({ '@data/catalog.json': '{' });
