@@ -1,7 +1,5 @@
 <h1 align="center">IINA-MediaHub</h1>
 
-<p align="center">作者 <a href="https://tyzhang.top">ztygalaxy</a></p>
-
 <p align="center">
   为 macOS 上的 <a href="https://iina.io/">IINA</a> 添加本地影视库。<br>
   看海报选电影，按季追剧，从上次停下的画面接着看。

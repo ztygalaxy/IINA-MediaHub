@@ -10,6 +10,8 @@ import zipfile
 
 def verify(package):
     manifest = json.loads((Path(__file__).resolve().parents[1] / 'Info.json').read_text())
+    assert type(manifest.get('ghVersion')) is int and manifest['ghVersion'] > 0
+    assert manifest['ghRepo'] == 'ztygalaxy/IINA-MediaHub'
     expected = {'Info.json', 'main.js', 'global.js', 'preferences.html', 'library.html',
                 'pause.html', 'cinema-still', 'mpv-LICENSE', 'third-party-LICENSE'}
     assert package.name == f'{manifest["name"]}-{manifest["version"]}.iinaplgz'

@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.event_name == 'push' && 'stable' || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -20,16 +20,41 @@ jobs:
     timeout-minutes: 15
     outputs:
       commit: ${{ steps.build.outputs.commit }}
+      source_manifest: ${{ steps.version.outputs.source_manifest }}
+      previous: ${{ steps.version.outputs.previous }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Assign the update number from the last stable installer
+        if: github.event_name == 'push'
+        id: version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "source_manifest=$(git rev-parse HEAD:Info.json)" >> "$GITHUB_OUTPUT"
+          previous=$(gh release list -R "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases \
+            --limit 1 --json tagName --jq '.[0].tagName // ""')
+          if [[ -n "$previous" ]]; then
+            [[ "$previous" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            package="IINA-MediaHub-${previous#v}.iinaplgz"
+            gh release download "$previous" -R "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP" \
+              --pattern "$package" --pattern "$package.sha256"
+            (cd "$RUNNER_TEMP" && shasum -a 256 "$package" | cmp - "$package.sha256")
+            python3 scripts/release_version.py "$GITHUB_REF_NAME" "$RUNNER_TEMP/$package"
+          else
+            python3 scripts/release_version.py "$GITHUB_REF_NAME"
+          fi
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
 
       - name: Build, test and verify the universal package
         id: build
         shell: bash
         run: |
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          python3 -m unittest discover -s tests -p 'test_*.py'
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
             notes="docs/releases/$GITHUB_REF_NAME.md"
             if [[ ! -s "$notes" ]]; then
@@ -66,11 +91,13 @@ jobs:
         with:
           name: mediahub
 
-      - name: Publish the verified tag and bilingual notes
+      - name: Publish the verified installer, then advertise it to IINA
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           BUILD_COMMIT: ${{ needs.build.outputs.commit }}
+          SOURCE_MANIFEST: ${{ needs.build.outputs.source_manifest }}
+          PREVIOUS: ${{ needs.build.outputs.previous }}
         run: |
           asset="IINA-MediaHub-${GITHUB_REF_NAME#v}.iinaplgz"
           test -s notes.md
@@ -81,6 +108,32 @@ jobs:
             echo "::error::The tag moved after checkout"
             exit 1
           fi
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --title "IINA-MediaHub $GITHUB_REF_NAME" \
-            --notes-file notes.md "$asset" "$asset.sha256"
+          api="repos/$GITHUB_REPOSITORY/contents/Info.json"
+          unzip -p "$asset" Info.json > installer.json
+          installed=$(git hash-object installer.json)
+          main=$(gh api "$api?ref=main" --jq .sha)
+          [[ "$main" == "$SOURCE_MANIFEST" || "$main" == "$installed" ]] || {
+            echo "::error::main/Info.json changed during the build"
+            exit 1
+          }
+          latest=$(gh release list -R "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases \
+            --limit 1 --json tagName --jq '.[0].tagName // ""')
+          if [[ "$latest" == "$GITHUB_REF_NAME" ]]; then
+            # A retry may only need to finish the manifest write.
+            gh release download "$latest" -R "$GITHUB_REPOSITORY" --dir published \
+              --pattern "$asset" --pattern "$asset.sha256"
+            (cd published && sha256sum "$asset" | cmp - "$asset.sha256")
+            unzip -p "published/$asset" Info.json | cmp - installer.json
+          elif [[ "$latest" == "$PREVIOUS" ]]; then
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+              --verify-tag --title "IINA-MediaHub $GITHUB_REF_NAME" \
+              --notes-file notes.md "$asset" "$asset.sha256"
+          else
+            echo "::error::The last stable release changed during the build"
+            exit 1
+          fi
+          if [[ "$main" != "$installed" ]]; then
+            gh api --method PUT "$api" --silent -f branch=main -f sha="$SOURCE_MANIFEST" \
+              -f message="Sync IINA update number for $GITHUB_REF_NAME" \
+              -f content="$(base64 -w 0 installer.json)"
+          fi

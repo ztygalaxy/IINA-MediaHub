@@ -1,7 +1,5 @@
 <h1 align="center">IINA-MediaHub</h1>
 
-<p align="center">By <a href="https://tyzhang.top">ztygalaxy</a></p>
-
 <p align="center">
   A local movie and TV library for <a href="https://iina.io/">IINA</a> on macOS.<br>
   Browse by poster, pick an episode, and resume from the scene where you stopped.
