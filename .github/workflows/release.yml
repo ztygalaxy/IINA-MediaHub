@@ -1,0 +1,86 @@
+name: Build and release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || !github.event.deleted
+    runs-on: macos-15
+    timeout-minutes: 15
+    outputs:
+      commit: ${{ steps.build.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build, test and verify the universal package
+        id: build
+        shell: bash
+        run: |
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            notes="docs/releases/$GITHUB_REF_NAME.md"
+            if [[ ! -s "$notes" ]]; then
+              echo "::error::Missing release notes in $notes"
+              exit 1
+            fi
+            bash scripts/build-release.sh "$GITHUB_REF_NAME"
+            cp "$notes" dist/notes.md
+          else
+            bash scripts/build-release.sh
+          fi
+
+      - name: Save the tested installer and checksum
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mediahub
+          path: |
+            dist/${{ steps.build.outputs.asset }}
+            dist/${{ steps.build.outputs.asset }}.sha256
+            dist/notes.md
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  release:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mediahub
+
+      - name: Publish the verified tag and bilingual notes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_COMMIT: ${{ needs.build.outputs.commit }}
+        run: |
+          asset="IINA-MediaHub-${GITHUB_REF_NAME#v}.iinaplgz"
+          test -s notes.md
+          test -s "$asset"
+          sha256sum "$asset" | cmp - "$asset.sha256"
+          current=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)
+          if [[ "$current" != "$BUILD_COMMIT" ]]; then
+            echo "::error::The tag moved after checkout"
+            exit 1
+          fi
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "IINA-MediaHub $GITHUB_REF_NAME" \
+            --notes-file notes.md "$asset" "$asset.sha256"

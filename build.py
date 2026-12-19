@@ -39,7 +39,12 @@ def page(body, styles, script):
 
 
 def compile_helper(target):
-    libs = Path('/Applications/IINA.app/Contents/Frameworks')
+    # A build machine may link against a mounted IINA image. Keep its path
+    # out of the executable so the installed helper resolves the user's IINA.
+    runtime = '/Applications/IINA.app/Contents/Frameworks'
+    libs = Path(os.environ.get('IINA_FRAMEWORKS_DIR', runtime))
+    if not (libs / 'libmpv.2.dylib').is_file():
+        raise SystemExit('Missing libmpv.2.dylib in ' + str(libs))
     include = os.environ.get('MPV_INCLUDE_DIR')
     if not include:
         include = next((p for p in ['/opt/homebrew/include', '/usr/local/include']
@@ -49,7 +54,7 @@ def compile_helper(target):
     run(['/usr/bin/clang', '-arch', 'arm64', '-arch', 'x86_64', '-mmacosx-version-min=13.0',
          '-fobjc-arc', '-Os', '-Wall', '-Wextra', '-I', include, ROOT / 'native/still.m',
          '-framework', 'Foundation', '-framework', 'CoreGraphics', '-framework', 'ImageIO',
-         '-L', libs, '-Wl,-rpath,' + str(libs), '-lmpv.2', '-o', target], check=True)
+         '-L', libs, '-Wl,-rpath,' + runtime, '-lmpv.2', '-o', target], check=True)
     run(['codesign', '--force', '--sign', '-', '--identifier',
          CONFIG['identifier'] + '.still', target], check=True)
     run(['codesign', '--verify', '--all-architectures', target], check=True)

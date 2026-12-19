@@ -24,7 +24,7 @@
 
 需要 macOS 13 或更新版本，并在 [IINA](https://iina.io/) 中启用插件功能。本地取帧程序支持 Apple 芯片和 Intel 芯片的 Mac，使用 `/Applications/IINA.app` 内的 libmpv。
 
-1. 准备好 `.iinaplgz` 安装包，或[从源码构建](#从源码构建)。
+1. 打开[最新版本](https://github.com/ztygalaxy/IINA-MediaHub/releases/latest)，从 **Assets** 下载 `.iinaplgz` 安装包，或[从源码构建](#从源码构建)。
 2. 打开 **IINA → 设置 → 插件**，点击 **+**，选择本地安装包。查看权限说明，启用 **IINA-MediaHub**。
 3. 按 **⌘Q** 完全退出 IINA，再重新打开。按 **⌥⌘L** 或选择 **插件 → 打开媒体库**。
 

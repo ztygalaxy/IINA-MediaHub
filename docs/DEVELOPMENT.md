@@ -27,3 +27,19 @@ node --test tests/runtime.cjs
 首次运行时添加一个测试文件夹。分别检查剧集归并、手动匹配、暂停与续播、切换语言及排除文件夹后的结果。若启用了“启动 IINA 时只显示媒体库”，停用或卸载前先取消勾选，恢复 IINA 的启动选项。
 
 插件按标识符独立存储资料。TMDB 密钥以明文存放在本机插件数据目录的 `access.json` 中。请勿将该目录、真实片库或含个人路径的截图提交到仓库。
+
+## 自动构建与发布
+
+在 GitHub 的 **Actions → Build and release → Run workflow** 中可以手动试构建。成功后可在运行页面下载保存 7 天的 `mediahub` 产物。手动运行只生成测试包，发布由版本标签触发。
+
+1. 更新 `Info.json` 的 `version`，例如 `1.0.1`。在 `docs/releases/v1.0.1.md` 准备英文和简体中文更新日志。
+2. 在 macOS 上运行 `bash scripts/build-release.sh v1.0.1` 演练。脚本下载固定版本的 IINA 镜像和 mpv 头文件，验证校验值，只读挂载镜像。构建后检查双架构、签名和真实视频取帧，生成安装包及 SHA-256 文件。
+3. 将代码和日志提交到 `main`，确认更新日志后，在该提交上创建并推送版本标签。
+
+```sh
+git push origin main
+git tag -a v1.0.1 -m "IINA-MediaHub v1.0.1"
+git push origin refs/tags/v1.0.1
+```
+
+仅 `v主版本.次版本.修订号` 格式的稳定版标签会触发发布。标签与清单不一致、缺少更新日志、测试或校验失败时，发布会停止。构建任务对仓库只读，发布任务使用 GitHub 提供的临时令牌写入 Release。请为后续修正使用新版本号，避免覆盖已发布的安装包。

@@ -24,7 +24,7 @@
 
 You need macOS 13 or later and [IINA](https://iina.io/) with plugins enabled. The local frame extractor uses the copy of libmpv inside `/Applications/IINA.app`. It supports Apple silicon and Intel Macs.
 
-1. Use an `.iinaplgz` package, or [build one from source](#build-from-source).
+1. Download the `.iinaplgz` file from [the latest release](https://github.com/ztygalaxy/IINA-MediaHub/releases/latest) under **Assets**, or [build it from source](#build-from-source).
 2. In **IINA → Settings → Plugins**, click **+** and choose the local package. Review the requested permissions and enable **IINA-MediaHub**.
 3. Quit IINA with **⌘Q**, then open it again. Press **⌥⌘L** or choose **Plugins → Open Media Hub**.
 
