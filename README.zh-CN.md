@@ -14,13 +14,16 @@
 ## 功能
 
 - **浏览片库**　按海报浏览电影和剧集，搜索片名，按年代筛选或按评分排序。喜欢的影片可以收藏，也可以放进自定分类。
+- **在海报上看进度**　电影底部显示蓝色进度条，剧集显示已看集数。看完电影或片库中该剧的所有分集后，右上角会出现蓝色对勾。把鼠标移到海报上，点击播放按钮即可续播。
 - **继续观看**　查看还剩多长时间。开启本地封面后，卡片上会显示上次停下的画面。
 - **按季选集**　浏览分集剧照，或用「快速选集」直接跳到某一集。播放时按下暂停，就能看到本集简介和演员表。
+- **定位观看进度**　在首页焦点图点「选集」，直接定位到正在看的那一集或下一集。也可以在分集的「⋯」菜单中选择「标记此前全部已看」，只标记本季中排在这集之前的分集。
+- **智能追剧**　最后 10 秒显示下一集信息，倒计时结束后自动播放。可以提前播放或取消本次连播。此功能默认开启，可在媒体库设置中关闭。
 - **整理资料**　填入 TMDB 密钥可自动补全海报和简介。匹配有误时，可以重新选择条目，也可以自己修改片名、年份和简介。
 
 ## 安装
 
-需要 macOS 13 或更新版本，并在 [IINA](https://iina.io/) 中启用插件功能。本地取帧程序支持 Apple 芯片和 Intel 芯片的 Mac，使用 `/Applications/IINA.app` 内的 libmpv。
+需要 macOS 13 或更新版本，并在 [IINA](https://iina.io/) 中启用插件功能。本地取帧使用 macOS 自带的 Ruby、Core Graphics 和 `/Applications/IINA.app` 内的解码器。取帧不可用时，仍可浏览片库、播放视频和使用已有图片。
 
 1. 打开[最新版本](https://github.com/ztygalaxy/IINA-MediaHub/releases/latest)，从 **Assets** 下载 `.iinaplgz` 安装包，或[从源码构建](#从源码构建)。
 2. 打开 **IINA → 设置 → 插件**，点击 **+**，选择本地安装包。查看权限说明，启用 **IINA-MediaHub**。
@@ -52,14 +55,14 @@
 
 ## 从源码构建
 
-准备 Xcode 命令行工具、Python 3.9 或更新版本、Node.js 18 或更新版本，以及与 IINA 所带 libmpv 兼容的开发头文件。在项目根目录运行以下命令。
+准备 Python 3.9 或更新版本、Node.js 18 或更新版本。在项目根目录运行以下命令。
 
 ```sh
 python3 build.py
 node --test tests/runtime.cjs
 ```
 
-构建脚本会在 `/opt/homebrew/include` 和 `/usr/local/include` 下查找 `mpv/client.h`。如果头文件在其他位置，可运行 `MPV_INCLUDE_DIR=/path/to/include python3 build.py`。安装包生成在 `dist/` 目录中。测试使用模拟的 IINA 接口，无需填写 TMDB 密钥。更多细节见[开发说明](./docs/DEVELOPMENT.md)。
+安装包生成在 `dist/` 目录中。测试使用模拟的 IINA 接口，无需填写 TMDB 密钥。若已将 IINA 安装在 Mac 的「应用程序」中，可运行 `bash scripts/build-release.sh`，用合成视频验证安装包的取帧效果。更多细节见[开发说明](./docs/DEVELOPMENT.md)。
 
 ## 致谢
 

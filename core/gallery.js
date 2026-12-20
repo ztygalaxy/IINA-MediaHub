@@ -38,10 +38,8 @@ async function localMovieFrame(f, index) {
       const absent = paths.filter((p) => !iina.file.exists(p));
       if (!absent.length) return;
       try {
-        const helper = iina.utils.resolvePath(helperLocation);
         const dest = iina.utils.resolvePath(first);
-        if (!dest || !helper || !iina.file.exists(helper)) return;
-        await iina.utils.exec(helper, [f.path, dest, 'gallery']);
+        if (dest) await extractFrames([f.path, dest, 'gallery'], eligible);
       } finally {
         if (!eligible()) {
           for (const p of absent) if (iina.file.exists(p)) iina.file.delete(p);

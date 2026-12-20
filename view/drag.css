@@ -51,6 +51,10 @@ nav,
 #iina-cinema .cin .search-wrap:before {
   content: none;
 }
+#iina-cinema .cin .tools {
+  --control-height: 44px;
+  gap: 18px;
+}
 #iina-cinema .cin #search {
   color: #fff !important;
   -webkit-text-fill-color: #fff;
@@ -58,7 +62,7 @@ nav,
   background: #ffffff0c;
   border: 1px solid #ffffff2e;
   padding: 0 16px 0 52px;
-  height: 48px;
+  height: var(--control-height);
   line-height: normal;
   font-size: 16px;
   border-radius: 13px;
@@ -72,8 +76,8 @@ nav,
   position: absolute;
   left: 3px;
   top: 2px;
-  width: 44px;
-  height: 44px;
+  width: calc(var(--control-height) - 4px);
+  height: calc(var(--control-height) - 4px);
   padding: 0;
   border-radius: 11px;
   color: white;
@@ -98,18 +102,16 @@ nav,
 #iina-cinema .cin .filter-group option,
 #iina-cinema .cin #clear-filters,
 #iina-cinema .cin .wall-head .counter,
-#iina-cinema .cin #custom-category,
 body select {
   color: #fff !important;
   -webkit-text-fill-color: #fff;
   font-size: 14px;
 }
 #iina-cinema .cin .filter-group select,
-#iina-cinema .cin #custom-category,
 body select {
   -webkit-appearance: none;
   appearance: none;
-  height: 38px;
+  height: var(--control-height);
   line-height: 18px;
   padding: 0 32px 0 13px;
   border: 1px solid #ffffff25;
@@ -134,9 +136,6 @@ body select {
 #settings-window .settings-collections select {
   max-width: min(250px, 100%);
 }
-#settings-window .settings-collections button {
-  min-height: 38px;
-}
 #iina-cinema .cin #sort {
   min-width: 177px;
 }
@@ -144,14 +143,11 @@ body select {
   min-width: 119px;
 }
 #iina-cinema .cin #clear-filters {
-  height: 38px;
+  height: var(--control-height);
 }
 #iina-cinema .cin #search:focus {
   outline: 2px solid #ffffff70;
   outline-offset: 2px;
-}
-#iina-cinema .cin .tools {
-  gap: 18px;
 }
 @container (max-width:900px) {
   #iina-cinema .cin .search-wrap {

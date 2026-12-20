@@ -7,7 +7,7 @@ function closeEpisodeMenu(restoreFocus = false) {
   button.setAttribute('aria-expanded', 'false');
   if (restoreFocus && button.isConnected) button.focus({ preventScroll: true });
 }
-function bindEpisodeMenu(button, menu) {
+function bindEpisodeMenu(button, menu, populate) {
   button.setAttribute('aria-expanded', 'false');
   menu.addEventListener('click', (e) => {
     if (e.target.closest('button')) closeEpisodeMenu();
@@ -16,6 +16,7 @@ function bindEpisodeMenu(button, menu) {
     const toggle = activeEpisodeMenu?.button === button;
     closeEpisodeMenu();
     if (toggle) return;
+    populate();
     activeEpisodeMenu = { button, menu };
     button.setAttribute('aria-expanded', 'true');
     menu.hidden = false;
@@ -111,6 +112,11 @@ function seasonResponse(data, artOnly = false) {
   row.posterPath = data.posterPath;
   row.backdropPath = data.backdropPath;
   seasonDetails[key] = row;
+  if (row.episodes?.length && !artOnly) {
+    m.seasonEnds = { ...m.seasonEnds, [data.season]: seasonLimit(row) };
+    renderContinue();
+    wallPosters.get(uid(f))?.();
+  }
   const activeFile = items.find((x) => x.path === openedPath),
     container = $('overlay').querySelector('.detail-lower');
   if (
@@ -122,7 +128,7 @@ function seasonResponse(data, artOnly = false) {
   )
     return;
   if (artOnly) updateSeasonHeader(container);
-  else renderEpisodes(activeFile, groupFor(activeFile), container);
+  else refreshDetailContent(activeFile, container.closest('.modal'));
 }
 function showSeason(data) {
   seasonResponse(data);
@@ -287,7 +293,8 @@ function prepareSeason(container, episodes, byNumber, key) {
   const switched = !!old && (old.switched || old.season !== selectedSeason);
   container._season = { season: selectedSeason, row, waiting, episodes, scenes, choice, switched };
   const count = container.querySelector('.season-header .small-note');
-  count.textContent = episodesLabel(episodes.length);
+  const done = episodes.filter((ep) => watch[ep.path]?.completed).length;
+  count.textContent = done ? done + ' / ' + episodes.length + ' ' + tr('已看') : episodesLabel(episodes.length);
   if (scenes.length > 1) stillStrip(container, scenes);
   updateSeasonHeader(container);
 }

@@ -5,8 +5,9 @@ function countLabel(n, unit, zh) {
 function episodesLabel(n) {
   return countLabel(n, 'episode', ' 集');
 }
-function remaining(n) {
-  return english() ? niceTime(n) + ' left' : '剩余 ' + niceTime(n);
+function resumeLabel(w, episode = '') {
+  const time = niceTime(w.duration - w.position);
+  return [episode, english() ? time + ' left' : '剩余 ' + time].filter(Boolean).join(' · ');
 }
 // Capture authored labels once, before loading any user data. Never translate
 // the contents of edit fields, paths, custom categories or TMDB responses.

@@ -174,6 +174,7 @@ async function rebuildIndex() {
   if (!items.length && roots.length && !excluded.length && !errors.length)
     fail(tr('未找到视频，请检查文件格式和 macOS 文件访问权限。'));
   checkMissingCache();
+  iina.global.postMessage(null, 'auto-next', { on: autoNext });
 }
 function scan() {
   if (scanning) {

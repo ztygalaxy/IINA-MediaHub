@@ -62,6 +62,7 @@ function changeExclusions(next) {
   }
   excluded = next;
   items = items.filter((f) => !skipPath(f.path));
+  iina.global.postMessage(null, 'auto-next', { on: autoNext });
   metaProgress = '';
   report.length = 0;
   errors = [];

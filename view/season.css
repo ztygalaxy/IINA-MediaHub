@@ -245,8 +245,8 @@
     width: 17px;
     height: 17px;
   }
-  .episode-row .episode-more button.sm {
-    padding: 7px;
+  .episode-row .episode-more {
+    --control-height: 32px;
   }
   .season-background {
     left: 0;
@@ -295,7 +295,9 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 5px;
+  width: max-content;
   min-width: 138px;
+  max-width: calc(100vw - 90px);
   border-radius: 13px;
   background: #28282ff7;
   -webkit-backdrop-filter: blur(24px);
@@ -308,6 +310,7 @@
 .episode-row .episode-more .ep-menu button.sm {
   display: block;
   width: 100%;
+  white-space: normal;
   text-align: left;
   font-size: 13px;
   padding: 8px 11px;
@@ -322,4 +325,83 @@
 .episode-row .episode-more .ep-menu button.sm:is(:focus-visible, :hover) {
   background: #ffffff19;
   color: white;
+}
+.episode-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 9px;
+}
+.episode-state,
+.watched-badge {
+  color: var(--sub);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.watched-badge,
+.episode-list.compact button.watched:not(:hover) {
+  color: var(--accent);
+  background: var(--accent-tint);
+}
+.watched-badge {
+  padding: 2px 7px;
+  font-weight: 650;
+  border-radius: 6px;
+}
+.episode-row.watched:not(:hover) .episode-thumb.loaded img {
+  opacity: 0.7;
+}
+.episode-row.live .episode-state,
+.episode-state.next {
+  color: var(--accent);
+}
+.season-header {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.season-header .small-note {
+  margin-right: auto;
+}
+.season-tools button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--control-height);
+  padding-block: 0;
+  line-height: 18px;
+  gap: 5px;
+}
+.episode-locate svg {
+  width: 15px;
+  height: 15px;
+}
+.episode-list > [aria-current="true"]:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.season-tools {
+  margin-left: auto;
+  justify-content: flex-end;
+}
+.season-tools .season-actions {
+  width: auto;
+  min-width: 0;
+  max-width: 11em;
+  font-size: 12px;
+  border-radius: 11px;
+}
+@media (max-width: 530px) {
+  .season-tools button {
+    padding-inline: 8px;
+  }
+  .season-tools .season-actions {
+    padding-inline: 9px 27px;
+    max-width: 9.5em;
+  }
+}
+.watch-line:not(:empty) {
+  font-size: 12px;
+  margin-top: 12px;
+  color: #d5d7dc;
 }

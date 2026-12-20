@@ -18,7 +18,7 @@
   --rr: 10px;
   --space: 4.4cqw;
   --dim: #b2b4bc;
-  --accent: #f7f7f8;
+  --light-bg: #f7f7f8;
   --ink: #121317;
   --glass: rgba(236, 239, 248, 0.16);
   -webkit-font-smoothing: antialiased;
@@ -95,11 +95,13 @@
   display: flex;
   align-items: center;
   letter-spacing: 0.025em;
-  gap: 0.38em;
+  gap: 0.18em;
 }
-#iina-cinema .cin .brand svg {
-  width: 1.35em;
-  height: 1.35em;
+#iina-cinema .cin .brand img {
+  flex: none;
+  width: 1.8em;
+  height: 1.8em;
+  object-fit: contain;
 }
 #iina-cinema .cin .top nav {
   position: absolute;
@@ -133,7 +135,7 @@
 #iina-cinema .cin .top nav button[aria-pressed='true'],
 #iina-cinema .cin .light,
 #iina-cinema .cin .epnum[aria-pressed='true'] {
-  background: var(--accent);
+  background: var(--light-bg);
   color: var(--ink);
   font-weight: 650;
 }
@@ -408,6 +410,52 @@
 }
 #iina-cinema .cin .wall .frame {
   aspect-ratio: 2/3;
+  --poster-inset: clamp(6px, 0.8cqw, 11px);
+}
+#iina-cinema .cin .wall .poster-badge {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  color: var(--accent);
+  background: #0b1119dc;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 1px 6px #0003;
+}
+#iina-cinema .cin .poster-badge.watched {
+  top: var(--poster-inset);
+  right: var(--poster-inset);
+  width: clamp(23px, 2.15cqw, 30px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+}
+#iina-cinema .cin .poster-badge.watched svg {
+  width: 68%;
+  height: 68%;
+}
+#iina-cinema .cin .poster-badge.watched path {
+  stroke-width: 3;
+}
+#iina-cinema .cin .poster-badge.series {
+  bottom: var(--poster-inset);
+  left: var(--poster-inset);
+  padding: 0.35em 0.65em;
+  border-radius: 0.6em;
+  font-size: clamp(10px, 1cqw, 13px);
+  line-height: 1.25;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+@container (max-width: 440px) {
+  #iina-cinema .cin .poster-badge[data-compact] span {
+    display: none;
+  }
+  #iina-cinema .cin .poster-badge[data-compact]::before {
+    content: attr(data-compact);
+  }
 }
 #iina-cinema .cin .rail .frame:before {
   content: '';
@@ -426,9 +474,22 @@
 }
 #iina-cinema .cin .track i {
   display: block;
-  background: #fff;
+  background: var(--accent);
   height: 100%;
   border-radius: 6px;
+}
+#iina-cinema .cin .wall .frame:has(.track)::before {
+  content: '';
+  position: absolute;
+  inset: 78% 0 0;
+  pointer-events: none;
+  background: linear-gradient(transparent, #000b);
+}
+#iina-cinema .cin .wall .track {
+  inset: auto var(--poster-inset) var(--poster-inset);
+  height: 4px;
+  background: #ffffff59;
+  pointer-events: none;
 }
 #iina-cinema .cin .view {
   padding: 9.5cqw 0 var(--space);

@@ -3,6 +3,7 @@
 }
 :root {
   color-scheme: dark;
+  --control-height: 38px;
 }
 body {
   margin: 0;
@@ -98,6 +99,11 @@ a:hover {
 .search-wrap {
   flex: 1;
   min-width: 150px;
+}
+:is(.settings-key, .settings-collections, .edit-area .row) > :is(input, button),
+.edit-fields input {
+  height: var(--control-height);
+  padding-block: 0;
 }
 .tools {
   margin-bottom: 24px;
@@ -307,18 +313,24 @@ a:hover {
 .detail-description.expanded {
   display: block;
 }
-.detail-actions {
+.detail-actions,
+.watch-line,
+.watch-actions {
   gap: 9px;
+}
+.detail-actions {
+  --action-size: 42px;
 }
 .detail-actions button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  height: var(--action-size);
+  padding-block: 0;
   gap: 8px;
   font-size: 14px;
 }
 .detail-actions .primary-play {
-  height: 46px;
   min-width: 126px;
   font-size: 15px;
 }
@@ -401,13 +413,20 @@ a:hover {
 .episode-bar i {
   display: block;
   height: 100%;
-  background: #fff;
+  background: var(--accent);
 }
 .ep-play.sm {
-  padding: 9px 15px;
+  height: var(--control-height);
+  padding: 0 15px;
 }
 .episode-more {
   position: relative;
+  display: flex;
+}
+.episode-more > button.sm {
+  width: var(--control-height);
+  height: var(--control-height);
+  padding: 0;
 }
 .ep-menu {
   position: absolute;
@@ -477,9 +496,12 @@ a:hover {
   .search-wrap {
     flex-basis: 100%;
   }
+  .detail-actions {
+    --action-size: var(--control-height);
+  }
   .detail-actions button {
     font-size: 12px;
-    padding: 8px 10px;
+    padding-inline: 10px;
   }
   .detail-actions .primary-play {
     min-width: 90px;

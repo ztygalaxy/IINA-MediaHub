@@ -1,0 +1,5 @@
+:root {
+  --accent-rgb: 126 203 255;
+  --accent: rgb(var(--accent-rgb));
+  --accent-tint: rgb(var(--accent-rgb) / 13%);
+}

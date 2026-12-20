@@ -67,7 +67,44 @@ function display(data) {
   for (const person of d.cast || []) portrait(cast, person);
   node('wrap').classList.add('in');
 }
-iina.onMessage('card', display);
+let nextId = null;
+function countdown({ id, seconds }) {
+  if (id !== nextId) return;
+  node('seconds').textContent = seconds;
+  node('arc').style.strokeDashoffset = (10 - seconds) * 10;
+}
+function endCountdown() {
+  nextId = null;
+  node('up-next').hidden = true;
+  node('next-shot').removeAttribute('src');
+}
+iina.onMessage('up-next', ({ p }) => {
+  const data = JSON.parse(p), en = data.locale === 'en-US';
+  document.documentElement.lang = data.locale;
+  node('wrap').classList.remove('in');
+  nextId = data.id;
+  node('next-label').textContent = en ? 'Up Next' : '下一集';
+  node('next-show').textContent = data.title;
+  node('next-code').textContent = data.code;
+  node('next-title').textContent = data.episode;
+  const shot = node('next-shot');
+  shot.hidden = !/^data:image\/(jpeg|png);base64,/.test(data.image);
+  if (!shot.hidden) shot.src = data.image;
+  for (const [action, label] of [['play', en ? 'Play Now' : '立即播放'], ['cancel', en ? 'Cancel' : '取消']]) {
+    const b = node('next-' + action);
+    b.querySelector('span').textContent = label;
+    b.setAttribute('aria-label', label);
+    b.onclick = () => iina.postMessage('next-action', { id: data.id, action });
+  }
+  countdown(data);
+  node('up-next').hidden = false;
+});
+iina.onMessage('countdown', countdown);
+iina.onMessage('end-countdown', endCountdown);
+iina.onMessage('card', (data) => {
+  endCountdown();
+  display(data);
+});
 iina.onMessage('dismiss', () => node('wrap').classList.remove('in'));
 const ready = () => iina.postMessage('cinema-ready', {});
 ready();

@@ -1,6 +1,6 @@
-"""Assemble the three IINA runtimes and verify the universal local artwork helper."""
+"""Assemble the three IINA runtimes and the local artwork script."""
+from base64 import b64encode
 import json
-import os
 from pathlib import Path
 import re
 from subprocess import run
@@ -32,32 +32,11 @@ def verify(script):
 
 def page(body, styles, script):
     verify(script)
+    styles = source('shared/theme.css') + styles
     return (f'<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>{CONFIG["name"]}</title><style>{styles}</style></head>'
             f'<body>{body}<script>{script}</script></body></html>\n')
-
-
-def compile_helper(target):
-    # A build machine may link against a mounted IINA image. Keep its path
-    # out of the executable so the installed helper resolves the user's IINA.
-    runtime = '/Applications/IINA.app/Contents/Frameworks'
-    libs = Path(os.environ.get('IINA_FRAMEWORKS_DIR', runtime))
-    if not (libs / 'libmpv.2.dylib').is_file():
-        raise SystemExit('Missing libmpv.2.dylib in ' + str(libs))
-    include = os.environ.get('MPV_INCLUDE_DIR')
-    if not include:
-        include = next((p for p in ['/opt/homebrew/include', '/usr/local/include']
-                        if (Path(p) / 'mpv/client.h').exists()), None)
-    if not include or not (Path(include) / 'mpv/client.h').is_file():
-        raise SystemExit('Set MPV_INCLUDE_DIR to the SDK directory containing mpv/client.h.')
-    run(['/usr/bin/clang', '-arch', 'arm64', '-arch', 'x86_64', '-mmacosx-version-min=13.0',
-         '-fobjc-arc', '-Os', '-Wall', '-Wextra', '-I', include, ROOT / 'native/still.m',
-         '-framework', 'Foundation', '-framework', 'CoreGraphics', '-framework', 'ImageIO',
-         '-L', libs, '-Wl,-rpath,' + runtime, '-lmpv.2', '-o', target], check=True)
-    run(['codesign', '--force', '--sign', '-', '--identifier',
-         CONFIG['identifier'] + '.still', target], check=True)
-    run(['codesign', '--verify', '--all-architectures', target], check=True)
 
 
 def assemble(out):
@@ -69,6 +48,8 @@ def assemble(out):
     verify(prefs.split('<script>')[1].split('</script>')[0])
     (out / 'preferences.html').write_text(prefs)
     body = source('view/frame.html')
+    icon = b64encode((ROOT / 'view/iina.png').read_bytes()).decode('ascii')
+    body = body.replace('src="iina.png"', f'src="data:image/png;base64,{icon}"')
     for name in ('filters', 'settings', 'options', 'credits'):
         slot = f'<!-- {name} -->'
         if body.count(slot) != 1:
@@ -77,12 +58,12 @@ def assemble(out):
     links = re.findall(r'href="(https://[^"]+)"', body)
     if CONFIG['ghRepo'] != CONFIG['author']['name'] + '/' + CONFIG['name']:
         raise ValueError('Project repository does not match the manifest')
-    helper = '~/Library/Application Support/com.colliderli.iina/plugins/' + BUNDLE + '/cinema-still'
-    constants = f'const publicLinks={json.dumps(links)}, helperLocation={json.dumps(helper)};\n'
+    capture = '~/Library/Application Support/com.colliderli.iina/plugins/' + BUNDLE + '/capture.rb'
+    constants = f'const publicLinks={json.dumps(links)}, frameScript={json.dumps(capture)};\n'
     locale = 'const EN=' + source('shared/en.json') + ';\n' + join('shared', 'locale episodes')
     images = join('shared', 'image-encoding image')
     scripts = {'global.js': constants + locale + images + join('core', GLOBAL),
-               'main.js': images + join('player', 'cards session')}
+               'main.js': images + join('player', 'cards next session')}
     for name, script in scripts.items():
         verify(script)
         (out / name).write_text(script)
@@ -90,7 +71,7 @@ def assemble(out):
     (out / 'library.html').write_text(library)
     pause = page(*(source('player/pause.' + ext) for ext in ('html', 'css', 'js')))
     (out / 'pause.html').write_text(pause)
-    compile_helper(out / 'cinema-still')
+    shutil.copyfile(ROOT / 'frames' / 'capture.rb', out / 'capture.rb')
 
 
 def build():

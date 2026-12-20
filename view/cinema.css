@@ -1,5 +1,5 @@
 :root {
-  --accent: #f8f9fa;
+  --light-bg: #f8f9fa;
   --bg: #0b0c0f;
   --surface: #191b21;
   --raised: #292b32;
@@ -21,6 +21,7 @@ body:has(dialog[open]) {
   min-height: 100vh;
 }
 #iina-cinema .cin .top {
+  --toolbar-height: clamp(38px, 4.35cqw, 46px);
   position: sticky;
   top: 0;
   height: 0;
@@ -42,16 +43,86 @@ body:has(dialog[open]) {
 #iina-cinema .cin .top > * {
   margin-top: clamp(25px, 2.1cqw, 38px);
 }
+#iina-cinema .cin .brand,
+#iina-cinema .cin .top nav {
+  height: var(--toolbar-height);
+}
 #iina-cinema .cin .brand {
-  height: 42px;
   cursor: pointer;
 }
 #iina-cinema .cin .top nav button {
   max-width: 14cqw;
+  height: 100%;
+  padding-block: 0;
 }
 #iina-cinema .cin .top nav button span {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+#tabs {
+  width: max-content;
+  min-width: 0;
+}
+#iina-cinema #tabs button > svg {
+  display: none;
+}
+#tabs:has(.category-menu) button {
+  flex-shrink: 0;
+}
+#tabs .category-menu,
+#iina-cinema #tabs.folded .category-tab {
+  display: none;
+}
+#tabs.folded .category-menu {
+  position: relative;
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  gap: 0.25em;
+  min-width: 0;
+  max-width: 10em;
+  padding-inline: clamp(6px, 1.35cqw, 20px);
+  color: #dedee2;
+  border-radius: 50px;
+  font-weight: 550;
+}
+#tabs .category-menu:hover {
+  background: #ffffff30;
+}
+#tabs .category-menu.selected {
+  color: var(--ink);
+  background: var(--light-bg);
+  font-weight: 650;
+}
+#tabs .category-menu:focus-within {
+  outline: 2px solid var(--accent);
+}
+#tabs .category-menu span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#iina-cinema #tabs .category-menu svg {
+  width: 1em;
+  height: 1em;
+  transform: rotate(90deg);
+}
+#tabs .category-menu select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+@container (max-width: 455px) {
+  #iina-cinema #tabs.folded button > svg {
+    display: block;
+  }
+  #iina-cinema #tabs.folded button > span {
+    display: none;
+  }
 }
 #iina-cinema .cin .quick {
   display: flex;
@@ -59,6 +130,10 @@ body:has(dialog[open]) {
 }
 #iina-cinema .cin .round {
   height: auto;
+}
+#iina-cinema .cin .quick .round {
+  width: var(--toolbar-height);
+  height: var(--toolbar-height);
 }
 #iina-cinema .cin .hero {
   padding-top: max(95px, 7.8cqw);
@@ -207,17 +282,13 @@ body:has(dialog[open]) {
   font-size: 13px;
 }
 #iina-cinema .cin .filter-btn,
-#iina-cinema .cin #clear-filters,
-#custom-category {
+#iina-cinema .cin #clear-filters {
   border: 0;
   padding: 8px 14px;
   border-radius: 22px;
   font-size: 13px;
   background: #ffffff10;
   color: #eee;
-}
-#custom-category {
-  max-width: 25vw;
 }
 #iina-cinema .cin .empty button {
   margin-top: 20px;
@@ -384,8 +455,8 @@ body:has(dialog[open]) {
   width: 18px;
 }
 .detail-actions .like-btn {
-  width: 39px;
-  height: 39px;
+  width: var(--action-size);
+  padding: 0;
   display: grid;
   place-items: center;
 }
@@ -471,13 +542,14 @@ body:has(dialog[open]) {
     display: none;
   }
   #iina-cinema .cin .top {
+    --toolbar-height: 36px;
     padding: 0 3.5cqw;
     gap: 6px;
     justify-content: space-between;
   }
   #iina-cinema .cin .top nav button {
     max-width: 17cqw;
-    padding: 8px 10px;
+    padding-inline: 10px;
   }
   #iina-cinema .cin .story {
     max-width: 95%;
@@ -490,9 +562,6 @@ body:has(dialog[open]) {
   }
   #iina-cinema .cin .quick {
     gap: 6px;
-  }
-  #iina-cinema .cin .quick .round {
-    width: 32px;
   }
   #iina-cinema .cin .hero {
     padding-top: 90px;

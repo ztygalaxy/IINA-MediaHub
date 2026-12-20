@@ -28,6 +28,7 @@ function updatePrefs(data) {
 function applyLibrary(data) {
   const before = items.find((f) => f.path === openedPath);
   const previous = before && meta[before.mediaKey]?.id;
+  const previousWatch = watch;
   ({
     items = [],
     roots = [],
@@ -54,7 +55,8 @@ function applyLibrary(data) {
       previous !== meta[f.mediaKey]?.id ||
       before?.mediaKey !== f.mediaKey
     )
-      openDetail(f, selectedSeason);
+      openDetail(f, { season: selectedSeason });
+    else refreshDetailWatch(previousWatch);
   }
   refreshDetailOnNextLibrary = false;
 }
@@ -173,8 +175,11 @@ function connectHost() {
       seasonDetails = {};
     },
     watch: (d) => {
+      const previous = watch;
       watch = d.watch;
       renderContinue();
+      for (const refresh of wallPosters.values()) refresh(previous);
+      refreshDetailWatch(previous);
     },
   };
   if (window.iina) {

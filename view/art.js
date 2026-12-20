@@ -156,7 +156,7 @@ function artwork(node, file, mode = 'cover', lazy = false) {
   node._img = img;
   node.prepend(img);
   if (lazy && typeof IntersectionObserver !== 'undefined') {
-    if (mode === 'episode' || mode === 'movie-still') {
+    if ((mode === 'episode' && !node.classList.contains('frame')) || mode === 'movie-still') {
       watchEpisodeArt(node);
       return node;
     }

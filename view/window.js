@@ -35,6 +35,7 @@ for (const id of ['pause-on', 'pause-external', 'pause-delay']) {
   };
 }
 $('exclude-folder').onclick = () => send('exclude-folder');
+$('auto-next').onchange = (e) => send('auto-next', { on: e.target.checked });
 function renderExcluded(paths) {
   const list = $('excluded-list');
   list.replaceChildren();
@@ -209,4 +210,6 @@ function applyPrefs(p) {
   frames = p.frames !== false;
   likes = new Set(p.favorites || []);
   $('use-frames').checked = frames;
+  $('frame-warning').hidden = !p.framesUnavailable;
+  $('auto-next').checked = p.autoNext !== false;
 }

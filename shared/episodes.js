@@ -3,3 +3,71 @@ function episodeParts(f) {
   const number = f.episodeNumber ?? (parsed ? Number(parsed[2]) : null);
   return { number, season: f.seasonNumber ?? (parsed ? Number(parsed[1]) : number === null ? null : 1) };
 }
+
+function resumable(w) {
+  return !!w && !w.completed && w.duration >= 90 && w.position >= 45 && w.position < w.duration * 0.92;
+}
+
+function earlierUnwatched(files, current, history) {
+  const { season, number } = episodeParts(current);
+  if (!current.mediaKey || (current.kind || current.category) !== 'series' ||
+      !Number.isSafeInteger(season) || season < 1 || !Number.isSafeInteger(number) || number <= 1)
+    return [];
+  return files.filter((file) => {
+    if (file.mediaKey !== current.mediaKey || (file.kind || file.category) !== 'series' ||
+        history[file.path]?.completed) return false;
+    const part = episodeParts(file);
+    return part.season === season && Number.isSafeInteger(part.number) &&
+      part.number > 0 && part.number < number;
+  });
+}
+
+function seasonLimit(row) {
+  if (!Array.isArray(row?.episodes)) return 0;
+  return row.episodes.reduce((n, ep) => Math.max(n, Number(ep?.number) || 0), 0);
+}
+// Only follow a continuous, numbered run. A missing episode, special, or
+// cloud placeholder is a reason to stop and leave the choice to the viewer.
+function nextEpisode(files, current, ends = {}, history = null) {
+  let { season, number } = episodeParts(current);
+  if (!Number.isSafeInteger(season) || !Number.isSafeInteger(number) || season < 1 || number < 1) return null;
+  const available = new Map(), last = new Map();
+  for (const f of files) {
+    if (f.mediaKey !== current.mediaKey || (f.kind || f.category) !== 'series') continue;
+    const part = episodeParts(f);
+    if (part.season < season || !part.number) continue;
+    last.set(part.season, Math.max(last.get(part.season) || 0, part.number));
+    const key = part.season + ':' + part.number;
+    if (!f.icloud && !available.has(key)) available.set(key, f);
+  }
+  for (let step = 0; step < available.size; step++) {
+    if (number >= Math.max(last.get(season) || 0, ends[season] || 0)) {
+      season++;
+      number = 0;
+    }
+    const next = available.get(season + ':' + ++number);
+    if (!next || !history?.[next.path]?.completed) return next || null;
+  }
+  return null;
+}
+
+// Select one destination per title. A proposed next episode has no synthetic
+// watch record. Its position in the shelf comes from the episode just finished.
+function continueChoice(group, history, ends) {
+  let source = null, last = null;
+  for (const f of group) {
+    const w = history[f.path];
+    if (f.icloud || (!w?.completed && !resumable(w))) continue;
+    if (last && last.updatedAt > w.updatedAt) continue;
+    source = f;
+    last = w;
+  }
+  if (!source) return null;
+  let target = source;
+  if (last.completed) {
+    if ((source.kind || source.category) !== 'series') return null;
+    target = nextEpisode(group, source, ends, history);
+    if (!target) return null;
+  }
+  return { source, target, updatedAt: last.updatedAt, hidden: !!last.dismissed };
+}

@@ -4,6 +4,8 @@ const paths = {
   heart:
     'M20.6 5.5a5.5 5.5 0 00-7.8 0l-.8.9-.8-.9a5.5 5.5 0 00-7.8 7.8L12 21l8.6-7.7a5.5 5.5 0 000-7.8z',
   list: 'M3 5h1m4 0h13M3 12h1m4 0h13M3 19h1m4 0h13',
+  locate: 'M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0M12 2v4m0 12v4M2 12h4m12 0h4M14 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+  check: 'M5 12.5 10 17.5 19.5 6.5',
   search: 'M17 10a7 7 0 11-14 0 7 7 0 0114 0zm-2 5 6 6',
   next: 'm9 5 7 7-7 7',
   prev: 'm15 5-7 7 7 7',
@@ -38,13 +40,6 @@ function button(label, fn, cls = '', ic = '', caption = '', pressed) {
   if (pressed !== undefined) b.setAttribute('aria-pressed', String(!!pressed));
   b.onclick = fn;
   return b;
-}
-function brand() {
-  const a = el('div', 'brand');
-  const mark = icon('play');
-  mark.style.color = '#60bfff';
-  a.append(mark, el('span', '', 'IINA'));
-  return a;
 }
 Object.assign(paths, {
   options:
@@ -101,10 +96,7 @@ function loadToolbar() {
   $('search').onkeydown = (e) => {
     if (e.key === 'Enter' && !e.isComposing) submit.click();
   };
-  const home = brand();
-  home.onclick = () => nav('all');
-  home.title = tr('首页');
-  $('identity').append(home);
+  $('identity').querySelector('.brand').onclick = () => nav('all');
   $('quick').append(
     action(
       tr('搜索片库'),
@@ -152,7 +144,7 @@ function loadToolbar() {
     resetClear();
     $('frame-note').textContent = '';
   };
-  $('custom-category').onchange = (e) => nav(e.target.value);
+  new ResizeObserver(fitTabs).observe($('toolbar'));
   document.addEventListener('keydown', (e) => {
     if ($('settings-window').open || !$('overlay').hidden) return;
     if (e.metaKey && e.key.toLowerCase() === 'f') {
@@ -168,24 +160,54 @@ function loadToolbar() {
     }
   });
 }
+function fitTabs() {
+  const tabs = $('tabs'), menu = tabs.querySelector('.category-menu');
+  if (!menu) return;
+  const toolbar = $('toolbar'),
+    style = getComputedStyle(toolbar),
+    width = toolbar.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+    side = getComputedStyle(tabs).position === 'absolute'
+      ? 2 * Math.max($('identity').offsetWidth, $('quick').offsetWidth)
+      : $('identity').offsetWidth + $('quick').offsetWidth;
+  const room = Math.max(0, width - side - 16);
+  tabs.style.maxWidth = room + 'px';
+  tabs.classList.remove('folded');
+  if (tabs.scrollWidth > tabs.clientWidth + 1) tabs.classList.add('folded');
+}
 function renderNav() {
-  $('tabs').replaceChildren();
-  for (const [id, caption] of [
-    ['all', tr('首页')],
-    ['series', tr('剧集')],
-    ['films', tr('电影')],
-    ['saved', tr('收藏')],
+  const tabs = $('tabs');
+  tabs.replaceChildren();
+  tabs.classList.remove('folded');
+  tabs.style.maxWidth = '';
+  const custom = categories.filter((c) => !['films', 'series'].includes(c.id));
+  for (const [id, caption, glyph] of [
+    ['all', tr('首页'), 'home'],
+    ['series', tr('剧集'), 'tv'],
+    ['films', tr('电影'), 'movie'],
   ]) {
     const c = categories.find((v) => v.id === id),
       txt = c ? categoryName(c) : caption;
-    $('tabs').append(button(txt, () => nav(id), '', '', txt, active === id));
+    tabs.append(action(txt, () => nav(id), '', glyph, txt, active === id));
   }
-  const custom = categories.filter((c) => c.id !== 'films' && c.id !== 'series'),
-    sel = $('custom-category');
-  sel.replaceChildren(new Option(tr('自定分类'), 'all'));
-  for (const c of custom) sel.append(new Option(categoryName(c), c.id));
-  sel.hidden = !custom.length;
-  sel.value = custom.some((c) => active === c.id) ? active : 'all';
+  if (custom.length) {
+    const selected = custom.find((c) => active === c.id);
+    const menu = el('label', 'category-menu' + (selected ? ' selected' : ''));
+    const select = el('select');
+    select.setAttribute('aria-label', tr('自定分类'));
+    const prompt = new Option(tr('分类'), '');
+    prompt.disabled = true;
+    select.append(prompt);
+    for (const { name, id } of custom) {
+      tabs.append(action(name, () => nav(id), 'category-tab', '', name, active === id));
+      select.append(new Option(name, id));
+    }
+    select.value = selected?.id || '';
+    select.onchange = () => nav(select.value);
+    menu.append(el('span', '', selected?.name || tr('分类')), icon('next'), select);
+    tabs.append(menu);
+  }
+  tabs.append(action(tr('收藏'), () => nav('saved'), '', 'heart', tr('收藏'), active === 'saved'));
+  fitTabs();
   $('filter-action').replaceChildren(
     action(
       filtersOpen ? tr('收起筛选') : tr('搜索与排序'),
@@ -219,32 +241,15 @@ function favorite(f) {
   );
 }
 function watching() {
-  const list = items
-    .filter((x) => watchInfo(x.path))
-    .sort((a, b) => Number(watch[b.path].updatedAt || 0) - Number(watch[a.path].updatedAt || 0));
-  const seen = new Set();
-  return list
-    .filter((f) => {
-      if (seen.has(uid(f))) return false;
-      seen.add(uid(f));
-      return true;
-    })
+  return [...groups.values()]
+    .map((group) => viewingChoice(group))
+    .filter((choice) => choice && !choice.hidden)
+    .sort((a, b) => b.updatedAt - a.updatedAt)
     .slice(0, 12);
 }
-function caption(f) {
-  const group = groupFor(f),
-    ep = episodeParts(f),
-    w = watchInfo(f.path);
-  if (w)
-    return [
-      isSeries(f) && ep.number !== null
-        ? (ep.season !== null ? seasonLabel(ep.season) + ' · ' : '') + episodeLabel(ep.number)
-        : '',
-      remaining(w.duration - w.position),
-    ]
-      .filter(Boolean)
-      .join(' · ');
-  return tagLine(f, group);
+function caption(f, w) {
+  const episode = seasonEpisodeLabel(f);
+  return w ? resumeLabel(w, episode) : [tr('下一集'), episode].filter(Boolean).join(' · ');
 }
 function tvCount(f) {
   const group = groupFor(f),
@@ -261,7 +266,9 @@ function renderHero() {
     ),
     f = focusList[index];
   const m = effective(f),
-    w = watchInfo(f.path),
+    choice = viewingChoice(groupFor(f)),
+    target = choice?.target || firstPlayable(groupFor(f)),
+    w = watchInfo(target.path),
     title = pretty(f),
     en = m.altTitle || m.originalTitle || f.title;
   const hero = el('section', 'hero' + (m.fullBleed ? ' signal' : ''));
@@ -289,18 +296,17 @@ function renderHero() {
   if (line.childNodes.length) story.append(line);
   if (m.overview) story.append(el('p', '', m.overview));
   const actions = el('div', 'actions'),
-    primary = w ? tr('继续播放') : tr('播放'),
-    secondary = isSeries(f) ? tr('选集') : tr('详情'),
-    target = w ? f : firstPlayable(groupFor(f));
+    primary = w ? tr('继续播放') : choice ? tr('播放下一集') : tr('播放'),
+    secondary = isSeries(f) ? tr('选集') : tr('详情');
   actions.append(
     action(
-      w ? primary + ' · ' + watchTitle(f) : primary,
+      w ? primary + ' · ' + watchTitle(target) : primary,
       () => send('play', { path: target.path }),
       'light action',
       'play',
       primary,
     ),
-    action(secondary, () => openDetail(f), 'action frost', 'list', secondary),
+    action(secondary, () => openDetail(f, { locate: isSeries(f) }), 'action frost', 'list', secondary),
     favorite(f),
   );
   story.append(actions);
@@ -318,9 +324,63 @@ function renderHero() {
   }
   slot.append(hero);
 }
-function tile(f, wide = false, w = null) {
+function setTrackProgress(track, percent) {
+  track.firstChild.style.width = percent + '%';
+  track.setAttribute('aria-valuenow', Math.round(percent));
+}
+function progressTrack(percent) {
+  const track = el('div', 'track');
+  track.append(el('i'));
+  track.setAttribute('role', 'progressbar');
+  track.setAttribute('aria-label', tr('播放进度'));
+  setTrackProgress(track, percent);
+  return track;
+}
+function posterIndicator(status) {
+  if (status.kind === 'movie') return progressTrack(status.percent);
+  const badge = el('span', 'poster-badge ' + status.kind);
+  badge.setAttribute('aria-hidden', 'true');
+  if (status.kind === 'watched') badge.append(icon('check'));
+  else {
+    badge.dataset.compact = status.compact;
+    badge.append(el('span', '', status.label));
+  }
+  return badge;
+}
+const wallPosters = new Map();
+function bindPosterWatch(f, card, art, play, initial) {
+  const group = groupFor(f), title = pretty(f);
+  let indicator, lastLabel;
+  const update = ({ target, action, status }) => {
+    const hint = action + ' · ' + (target ? watchTitle(target) : title);
+    if (play.title !== hint) {
+      play.title = hint;
+      play.setAttribute('aria-label', hint);
+    }
+    const hasTrack = status?.kind === 'movie' && indicator?.classList.contains('track');
+    if (hasTrack) setTrackProgress(indicator, status.percent);
+    if (status?.label === lastLabel) return;
+    lastLabel = status?.label;
+    card.setAttribute('aria-label', tr('查看详情 · ') + title + (status ? ' · ' + status.label : ''));
+    if (hasTrack) return;
+    indicator?.remove();
+    indicator = status && posterIndicator(status);
+    if (indicator) art.append(indicator);
+  };
+  update(initial);
+  wallPosters.set(uid(f), (previous) => {
+    if (!previous || group.some(({ path }) => {
+      const a = previous[path], b = watch[path];
+      return a?.completed !== b?.completed || a?.position !== b?.position ||
+        a?.duration !== b?.duration || a?.updatedAt !== b?.updatedAt;
+    })) update(posterState(group));
+  });
+}
+function tile(f, wide = false, choice = null) {
+  const state = wide ? null : posterState(groupFor(f));
+  const w = choice && watchInfo(f.path);
   const card = el('article', 'tile'),
-    art = posterElement(f, 'frame', true, w ? 'still' : wide ? 'wide' : 'cover'),
+    art = posterElement(f, 'frame', true, w ? 'still' : choice ? 'episode' : wide ? 'wide' : 'cover'),
     title = pretty(f);
   card.tabIndex = 0;
   card.setAttribute('role', 'button');
@@ -332,33 +392,28 @@ function tile(f, wide = false, w = null) {
       openDetail(f);
     }
   };
-  const dest = w ? f : firstPlayable(groupFor(f)),
-    txt = w ? tr('继续播放') : isSeries(f) ? tr('从第一集开始播放') : tr('播放');
+  const txt = w ? tr('继续播放') : choice ? tr('播放下一集') : tr('播放');
   const play = action(
     txt + ' · ' + title,
     (e) => {
       e.stopPropagation();
+      const group = groupFor(f);
+      const dest = choice ? f : viewingChoice(group)?.target || firstPlayable(group);
       send('play', { path: dest.path });
     },
     'play-hot',
     'play',
   );
   art.append(play);
-  if (w) {
-    const track = el('div', 'track'),
-      bar = el('i');
-    track.append(bar);
-    bar.style.width = w.percent + '%';
-    art.append(track);
-    track.setAttribute('role', 'progressbar');
-    track.setAttribute('aria-label', tr('播放进度'));
-    track.setAttribute('aria-valuenow', Math.round(w.percent));
+  if (state) bindPosterWatch(f, card, art, play, state);
+  if (w) art.append(progressTrack(w.percent));
+  if (choice) {
     art.append(
       action(
         tr('从继续观看中移除'),
         (e) => {
           e.stopPropagation();
-          send('watch-action', { path: f.path, action: 'watched' });
+          send('watch-action', { path: choice.source.path, action: 'dismiss' });
         },
         'dismiss',
         'close',
@@ -370,20 +425,26 @@ function tile(f, wide = false, w = null) {
   const label = el('b', '', title);
   label.title = title;
   card.append(art, label);
-  const sub = w ? caption(f) : tagLine(f, groupFor(f));
+  const sub = choice ? caption(f, w) : tagLine(f, state?.total ?? groupFor(f).length);
   if (sub) card.append(el('small', '', sub));
   return card;
 }
+const railChoices = new Map();
 function renderContinue(force = false, cards = null) {
   const show = active === 'all' && !filtersOpen && !$('search').value.trim() && decadeFilter === 'all';
-  const list = show ? watching() : [],
+  railChoices.clear();
+  if (show) for (const entry of watching()) railChoices.set(uid(entry.target), entry);
+  const list = [...railChoices.values()].map((entry) => entry.target),
     featured = show
       ? (cards ?? visibleCards()).filter((f) => effective(f).id && !list.some((x) => uid(x) === uid(f)))
       : [];
   focusList = [...list, ...featured].slice(0, 5);
   if (!focusList.length && show && items.length)
     focusList = (cards ?? visibleCards()).filter((f) => !f.icloud).slice(0, 5);
-  const sig = JSON.stringify(focusList.map((f) => [f.path, !!watchInfo(f.path)]));
+  const sig = JSON.stringify(focusList.map((f) => {
+    const target = viewingChoice(groupFor(f))?.target;
+    return [f.path, target?.path, !!target && !!watchInfo(target.path)];
+  }));
   if (force || heroSignature !== sig) {
     heroSignature = sig;
     renderHero();
@@ -391,8 +452,9 @@ function renderContinue(force = false, cards = null) {
   const signature = JSON.stringify(
     list.map((f) => [
       f.path,
-      Math.floor(watch[f.path].position / 15),
-      frames ? watch[f.path].preview : 0,
+      railChoices.get(uid(f)).source.path,
+      Math.floor((watch[f.path]?.position || 0) / 15),
+      frames ? watch[f.path]?.preview : 0,
     ]),
   );
   if (!force && signature === railSignature) return;
@@ -410,7 +472,7 @@ function renderContinue(force = false, cards = null) {
   label.style.gridColumn = 'span ' + Math.min(list.length, 4);
   hdr.append(label);
   if (picks.length) hdr.append(el('h2', 'sec', tr('剧集精选')));
-  list.forEach((f) => rail.append(tile(f, true, watchInfo(f.path))));
+  list.forEach((f) => rail.append(tile(f, true, railChoices.get(uid(f)))));
   picks.forEach((f) => {
     const n = tile(f, true);
     n.classList.add('pick');

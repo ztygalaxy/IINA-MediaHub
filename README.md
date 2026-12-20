@@ -14,13 +14,16 @@
 ## What you can do
 
 - **Find something to watch.** Browse movies and shows, search by title, filter by decade, or sort by rating. Keep favorites and create your own categories.
+- **See your progress on each poster.** A blue bar shows movie progress. Shows display how many episodes you’ve watched. A blue check means you’ve finished the movie or all episodes in your library. Hover over a poster and click Play to resume.
 - **Pick up where you left off.** Continue Watching shows the time remaining. With local artwork enabled, the thumbnail shows the scene you left.
 - **Jump to an episode.** Browse seasons, scan the stills, or use the episode picker. Pause during playback to see the episode summary and cast.
+- **Find your episode.** Open Episodes from the Home banner to jump to your current or next episode. Use an episode’s ⋯ menu to mark earlier episodes in the same season as watched.
+- **Smart Autoplay** shows the next episode in the final 10 seconds. Play it early, cancel once, or turn the feature off in library settings. It’s on by default.
 - **Fill in missing details.** Add posters and descriptions with an optional TMDB key. You can correct a match or edit the title, year and summary yourself.
 
 ## Install
 
-You need macOS 13 or later and [IINA](https://iina.io/) with plugins enabled. The local frame extractor uses the copy of libmpv inside `/Applications/IINA.app`. It supports Apple silicon and Intel Macs.
+You need macOS 13 or later and [IINA](https://iina.io/) with plugins enabled. Optional local frame capture uses macOS system Ruby, Core Graphics and the decoder in `/Applications/IINA.app`. If these are unavailable, you can still browse, play videos and use cached artwork.
 
 1. Download the `.iinaplgz` file from [the latest release](https://github.com/ztygalaxy/IINA-MediaHub/releases/latest) under **Assets**, or [build it from source](#build-from-source).
 2. In **IINA → Settings → Plugins**, click **+** and choose the local package. Review the requested permissions and enable **IINA-MediaHub**.
@@ -52,14 +55,14 @@ The interface follows your system language by default. You can choose English or
 
 ## Build from source
 
-Install Xcode Command Line Tools, Python 3.9+, Node.js 18+ and compatible libmpv development headers. Run the following from the repository root.
+Install Python 3.9+ and Node.js 18+. Run the following from the repository root.
 
 ```sh
 python3 build.py
 node --test tests/runtime.cjs
 ```
 
-The build looks for `mpv/client.h` under `/opt/homebrew/include` and `/usr/local/include`. For another location, run `MPV_INCLUDE_DIR=/path/to/include python3 build.py`. The installable package is in `dist/`. Tests use simulated IINA APIs and require no TMDB key.
+The installable package is in `dist/`. Tests use simulated IINA APIs and require no TMDB key. On a Mac with IINA in Applications, run `bash scripts/build-release.sh` to test the packaged frame capture code with synthetic videos.
 
 ## Credits
 

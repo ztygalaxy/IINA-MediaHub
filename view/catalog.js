@@ -61,6 +61,57 @@ function buildGroups() {
     );
 }
 const groupFor = (f) => groups.get(uid(f)) || [f];
+function viewingChoice(group, history = watch) {
+  return continueChoice(group, history, meta[group[0]?.mediaKey]?.seasonEnds);
+}
+// Different encodes of the same episode share one place in the show's count.
+// Unnumbered files have no reliable identity beyond their own path.
+function episodeTally(group) {
+  const episodes = new Set(), completed = new Set();
+  for (const f of group) {
+    const { season, number } = episodeParts(f);
+    const id = number === null ? f.path : season + ':' + number;
+    episodes.add(id);
+    if (watch[f.path]?.completed) completed.add(id);
+  }
+  return { done: completed.size, total: episodes.size };
+}
+function posterState(group) {
+  const series = isSeries(group[0]);
+  const { done, total } = series
+    ? episodeTally(group)
+    : { done: watch[group[0].path]?.completed ? 1 : 0, total: 1 };
+  const target = viewingChoice(group)?.target;
+  const progress = target && watchInfo(target.path);
+  const action = !target ? tr('播放') : progress ? tr('继续播放') : tr('播放下一集');
+  const state = { total, target, action, status: null };
+  if (done === total) {
+    state.status = { kind: 'watched', label: tr('已看') };
+  } else if (done) {
+    const count = done + '/' + total;
+    state.status = {
+      kind: 'series',
+      compact: count,
+      label: english() ? count + ' watched' : '已看 ' + count + ' 集',
+    };
+  } else if (progress) {
+    const percent = Math.round(progress.percent) + '%';
+    if (series) {
+      const { season, number } = episodeParts(target);
+      const multi = seasonKeys(group).length > 1;
+      const code = number === null ? '' : (multi ? 'S' + season : '') + 'E' + number;
+      const episode = number === null || multi ? code : episodeLabel(number);
+      state.status = {
+        kind: 'series',
+        compact: [code, percent].filter(Boolean).join(' '),
+        label: [episode, percent].filter(Boolean).join(' · '),
+      };
+    } else {
+      state.status = { kind: 'movie', percent: progress.percent, label: tr('播放进度') + ' ' + percent };
+    }
+  }
+  return state;
+}
 const seasonKeys = (group) => [...new Set(group.map(seasonOf))];
 const firstPlayable = (group) => group.find((x) => !x.icloud) || group[0];
 function seasonLabel(n) {
@@ -68,9 +119,9 @@ function seasonLabel(n) {
   if (Number(n) === 0) return tr('特别篇');
   return english() ? 'Season ' + n : '第 ' + n + ' 季';
 }
-function tagLine(f, group) {
+function tagLine(f, total) {
   return [
-    isSeries(f) ? episodesLabel(group.length) : '',
+    isSeries(f) ? episodesLabel(total) : '',
     releaseYear(f),
     ratingValue(f) ? '★ ' + ratingValue(f).toFixed(1) : '',
   ]
@@ -122,13 +173,7 @@ function visibleCards() {
 }
 function watchInfo(path) {
   const w = watch[path];
-  if (
-    !w ||
-    w.completed ||
-    w.dismissed ||
-    !(w.duration >= 90 && w.position >= 45 && w.position < w.duration * 0.92)
-  )
-    return null;
+  if (!resumable(w)) return null;
   return { ...w, percent: (w.position * 100) / w.duration };
 }
 function niceTime(seconds) {
@@ -141,11 +186,13 @@ function niceTime(seconds) {
     .filter(Boolean)
     .join(' ');
 }
-function watchTitle(f) {
+function seasonEpisodeLabel(f) {
+  if (!isSeries(f)) return '';
   const { season, number } = episodeParts(f);
-  return [pretty(f), number === null ? '' : seasonLabel(season) + ' · ' + episodeLabel(number)]
-    .filter(Boolean)
-    .join(' · ');
+  return number === null ? '' : seasonLabel(season) + ' · ' + episodeLabel(number);
+}
+function watchTitle(f) {
+  return [pretty(f), seasonEpisodeLabel(f)].filter(Boolean).join(' · ');
 }
 function renderStatus() {
   $('errors').textContent = errors.join('\n');
@@ -198,6 +245,7 @@ function render() {
   renderContinue(true, cards);
   $('count').textContent = countLabel(cards.length, 'title', ' 部');
   const grid = $('grid');
+  wallPosters.clear();
   grid.replaceChildren();
   const fragment = document.createDocumentFragment();
   for (const f of cards) fragment.append(tile(f));

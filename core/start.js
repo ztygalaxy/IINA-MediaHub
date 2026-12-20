@@ -16,6 +16,7 @@ function startHub() {
   registerCards();
   bindExclusions();
   iina.global.onMessage('watch-progress', (sample) => updateWatch(sample));
+  iina.global.onMessage('next-query', respondNext);
   const handlers = {
     ready: libraryReady,
     'language-mode': changeLanguage,

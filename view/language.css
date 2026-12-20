@@ -56,6 +56,23 @@ html:lang(en) #iina-cinema .cin .sec {
 html:lang(en) .detail-actions {
   flex-wrap: wrap;
 }
+@media (max-width: 440px) {
+  html:lang(en) .season-tools {
+    gap: 6px;
+  }
+  html:lang(en) .season-tools :is(button, select) {
+    font-size: 11px;
+  }
+  html:lang(en) .season-tools .season-actions {
+    max-width: 10em;
+  }
+  html:lang(en) .season-tools button {
+    padding-inline: 6px;
+  }
+  html:lang(en) .episode-locate svg {
+    display: none;
+  }
+}
 @container (max-width:620px) {
   html:lang(en) #identity {
     display: none;
@@ -70,8 +87,5 @@ html:lang(en) .detail-actions {
   }
   html:lang(en) #iina-cinema .cin .quick {
     gap: 6px;
-  }
-  html:lang(en) #iina-cinema .cin .quick .round {
-    width: 32px;
   }
 }

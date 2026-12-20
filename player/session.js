@@ -7,6 +7,9 @@ function getPath() {
     try {
       source = iina.mpv.getString('path') || '';
     } catch (_) {}
+  return localPath(source);
+}
+function localPath(source) {
   if (!/^file:\/\//i.test(source)) return source;
   try {
     return decodeURIComponent(source.replace(/^file:\/\/(?:localhost)?/i, '').split(/[?#]/)[0]);
@@ -18,17 +21,22 @@ function monitorPlayback() {
   const session = Date.now().toString(36) + Math.random().toString(36).slice(2);
   let current = null,
     offset = null,
+    ended = false,
     lastSent = 0;
   try {
     const hint = /^hub:(\d+)$/.exec(iina.global.getLabel() || '');
     if (hint) offset = Number(hint[1]);
   } catch (_) {}
+  const next = offset === null ? null : nextController();
+  if (next) cinemaCard.onNext(next.choose);
   function emit(event) {
     if (!current?.path.startsWith('/') || current.duration < 90) return;
     lastSent = Date.now();
     iina.global.postMessage('watch-progress', { session, event, ...current });
   }
   function sample(event) {
+    if (ended && event !== 'loaded') return;
+    ended = false;
     const path = getPath();
     if (!path) return;
     if (current?.path !== path) {
@@ -36,6 +44,8 @@ function monitorPlayback() {
         emit('switch');
         offset = null;
       }
+      // Hosts without the pre-load hook use the existing one-shot seek.
+      if (next?.takeRestart(path)) offset = 0;
       current = { path, duration: 0, position: 0 };
       event = 'loaded';
     }
@@ -57,6 +67,7 @@ function monitorPlayback() {
       }
     }
     if (event !== 'tick' || Date.now() - lastSent >= 6000) emit(event);
+    next?.tick(current);
   }
   const loaded = () => {
     sample('loaded');
@@ -71,12 +82,16 @@ function monitorPlayback() {
     cinemaCard.pauseChanged();
   });
   on('mpv.end-file', () => {
+    ended = true;
+    next?.reset();
     emit('ended');
     current = null;
     offset = null;
     cinemaCard.clear();
   });
   on('iina.window-will-close', () => {
+    ended = true;
+    next?.reset();
     emit('closed');
     current = null;
     cinemaCard.close();

@@ -4,13 +4,46 @@ function textButton(text, fn, style = 'secondary') {
   node.onclick = fn;
   return node;
 }
-function episodeRow(ep, info, waiting) {
+function watchedBadge() {
+  return el('span', 'watched-badge', '✓ ' + tr('已看'));
+}
+function episodeMenu(menu, ep) {
+  const command = (action) => () => send('watch-action', { path: ep.path, action });
+  menu.replaceChildren(
+    textButton(tr('在访达中显示'), () => send('reveal', { path: ep.path }), 'sm'),
+    textButton(tr('从头播放'), command('restart'), 'sm'),
+    watch[ep.path]?.completed
+      ? textButton(tr('标记为未看'), command('unwatched'), 'sm')
+      : textButton(tr('标记为已看'), command('watched'), 'sm'),
+  );
+  const previous = earlierUnwatched(groupFor(ep), ep, watch);
+  const count = new Set(previous.map((file) => episodeParts(file).number)).size;
+  if (!count) return;
+  const { season, number } = episodeParts(ep);
+  menu.append(textButton(tr('标记此前全部已看'), () => {
+    const question = tr('将本季第 {number} 集之前尚未看完的 {count}标为已看？本集及后续进度保持不变。')
+      .replace('{number}', number).replace('{count}', episodesLabel(count));
+    if (!confirm(question)) return;
+    menu.closest('.episode-row').focus({ preventScroll: true });
+    send('watch-action', { path: ep.path, action: 'watched-before', season, number });
+  }, 'sm'));
+}
+function episodeRow(ep, info, waiting, upcoming) {
   const w = watchInfo(ep.path),
+    done = !!watch[ep.path]?.completed,
     n = episodeParts(ep).number;
-  const line = el('div', 'episode-row' + (w ? ' live' : ''));
+  const line = el('div', 'episode-row' + (done ? ' watched' : w ? ' live' : ''));
+  line.tabIndex = -1;
   const title = info?.name || (n === null ? ep.name : episodeLabel(n));
   const copy = el('div', 'episode-copy');
-  copy.append(el('div', 'episode-title', title));
+  const heading = el('div', 'episode-heading');
+  heading.append(el('div', 'episode-title', title));
+  if (done) heading.append(watchedBadge());
+  else {
+    const status = w ? resumeLabel(w) : upcoming ? tr('下一集') : tr('未看');
+    heading.append(el('span', 'episode-state' + (upcoming && !w ? ' next' : ''), status));
+  }
+  copy.append(heading);
   const summary = ep.icloud ? tr('已存储在 iCloud') : info?.overview;
   if (summary) copy.append(el('div', 'episode-summary', summary));
   if (w) {
@@ -31,16 +64,43 @@ function episodeRow(ep, info, waiting) {
     toggle = textButton('⋯', null, 'secondary sm');
   toggle.setAttribute('aria-label', tr('文件选项'));
   menu.hidden = true;
-  const command = (action) => () => send('watch-action', { path: ep.path, action });
-  menu.append(
-    textButton(tr('在访达中显示'), () => send('reveal', { path: ep.path }), 'sm'),
-    textButton(tr('从头播放'), command('restart'), 'sm'),
-    textButton(tr('标记为已看'), command('watched'), 'sm'),
-  );
-  bindEpisodeMenu(toggle, menu);
+  bindEpisodeMenu(toggle, menu, () => episodeMenu(menu, ep));
   more.append(toggle, menu);
   line.append(episodeThumbnail(ep, n, waiting), copy, play, more);
   return line;
+}
+function seasonActions(episodes, season) {
+  const select = el('select', 'season-actions secondary sm');
+  select.setAttribute('aria-label', tr('整季标记'));
+  const label = new Option(tr('整季标记'), '');
+  label.disabled = true;
+  select.append(label, new Option(tr('标记为已看'), 'watched'), new Option(tr('标记为未看'), 'unwatched'));
+  select.value = '';
+  select.onchange = () => {
+    const action = select.value;
+    select.value = '';
+    const question = action === 'watched'
+      ? tr('将本季全部标为已看？')
+      : tr('将本季全部标为未看并清除本季播放进度？');
+    if (confirm(question)) send('watch-action', { path: episodes[0].path, season, action });
+  };
+  return select;
+}
+function locateEpisode(f, container) {
+  const group = groupFor(f);
+  const target = viewingChoice(group)?.target;
+  if (target && selectedSeason !== seasonOf(target)) {
+    selectedSeason = seasonOf(target);
+    renderEpisodes(f, group, container);
+    requestSeason(f, selectedSeason);
+  }
+  const row = container.querySelector('.episode-list > [aria-current="true"]');
+  if (!row) {
+    container.scrollIntoView({ block: 'start' });
+    return;
+  }
+  row.focus({ preventScroll: true });
+  row.scrollIntoView({ block: 'center' });
 }
 function renderEpisodes(f, group, container) {
   endEpisodeView();
@@ -54,20 +114,32 @@ function renderEpisodes(f, group, container) {
   const details = seasonDetails[key],
     byNumber = new Map((details?.episodes || []).map((v) => [v.number, v]));
   const header = el('div', 'season-header'),
+    tools = el('div', 'season-tools row'),
     tabs = el('div', 'season-tabs');
+  const target = viewingChoice(group)?.target;
   const rerender = () => renderEpisodes(f, group, container);
-  header.append(
-    el('h3', '', tr('选集')),
-    el('span', 'small-note'),
+  header.append(el('h3', '', tr('选集')), el('span', 'small-note'));
+  if (target) {
+    const label = watchInfo(target.path) ? tr('定位当前集') : tr('定位下一集');
+    tools.append(action(
+      label + ' · ' + (seasonEpisodeLabel(target) || target.name),
+      () => locateEpisode(f, container),
+      'episode-locate secondary sm', 'locate', label,
+    ));
+  }
+  tools.append(
+    seasonActions(episodes, selectedSeason),
     textButton(
       compactEpisodes ? tr('分集详情') : tr('快速选集'),
       () => {
         compactEpisodes = !compactEpisodes;
         rerender();
+        if (target && selectedSeason === seasonOf(target)) locateEpisode(f, container);
       },
-      'secondary sm',
+      'episode-mode secondary sm',
     ),
   );
+  header.append(tools);
   for (const season of seasons) {
     tabs.append(
       textButton(
@@ -92,15 +164,21 @@ function renderEpisodes(f, group, container) {
   const list = el('div', 'episode-list' + (compactEpisodes ? ' compact' : ''));
   for (const ep of episodes) {
     const n = episodeParts(ep).number;
+    let row;
     if (compactEpisodes) {
-      const b = textButton(
-        n ?? ep.name,
+      const done = watch[ep.path]?.completed;
+      row = textButton(
+        (done ? '✓ ' : '') + (n ?? ep.name),
         () => send('play', { path: ep.path }),
-        watchInfo(ep.path) ? 'live' : '',
+        ep === target ? 'live' : done ? 'watched' : '',
       );
-      b.title = byNumber.get(n)?.name || ep.name;
-      list.append(b);
-    } else list.append(episodeRow(ep, byNumber.get(n), container._season.waiting));
+      row.disabled = !!ep.icloud;
+      row.title = (byNumber.get(n)?.name || ep.name) + ' · ' +
+        (done ? tr('已看') : watchInfo(ep.path) ? tr('继续播放') : tr('未看'));
+    } else row = episodeRow(ep, byNumber.get(n), container._season.waiting, ep === target);
+    row._file = ep;
+    if (ep === target) row.setAttribute('aria-current', 'true');
+    list.append(row);
   }
   container.append(list);
 }
@@ -116,14 +194,72 @@ function closeDetail() {
   selectedSeason = null;
   currentSeasonRequest = '';
 }
-function openDetail(f, season = null) {
+function detailPlayback(f, dialog) {
+  const tv = isSeries(f),
+    choice = viewingChoice(groupFor(f)),
+    target = choice?.target || f,
+    w = watchInfo(target.path),
+    lower = dialog.querySelector('.detail-lower'),
+    line = dialog.querySelector('.watch-line'),
+    actions = dialog.querySelector('.detail-actions');
+  const primary = w ? tr('继续播放') : choice ? tr('播放下一集') : tv ? tr('选集') : tr('播放电影');
+  const play = () => {
+    if (tv && !choice) lower.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    else send('play', { path: target.path });
+  };
+  actions.querySelector('.primary-play')?.remove();
+  actions.prepend(action(primary, play, 'primary-play', 'play', primary));
+  line.replaceChildren();
+  if (tv && !w) {
+    if (choice) line.append(el('span', '', seasonEpisodeLabel(target)));
+    return;
+  }
+  const controls = el('div', 'row watch-actions');
+  const mark = (action) => () => send('watch-action', { path: target.path, action });
+  if (w) {
+    line.append(el('span', '', resumeLabel(w, seasonEpisodeLabel(target))));
+    controls.append(textButton(tr('↺ 从头播放'), mark('restart'), 'secondary sm'));
+  }
+  if (watch[target.path]?.completed) {
+    line.append(watchedBadge());
+    controls.append(textButton(tr('标记为未看'), mark('unwatched'), 'secondary sm'));
+  } else controls.append(textButton(tr('✓ 标记为已看'), mark('watched'), 'secondary sm'));
+  line.append(controls);
+}
+function refreshDetailWatch(previous) {
+  const dialog = $('overlay').querySelector('.modal');
+  if (!dialog) return;
+  const f = items.find((x) => x.path === openedPath);
+  if (!f) return;
+  const group = groupFor(f);
+  const state = (w) => [!!w?.completed, resumable(w) ? Math.ceil((w.duration - w.position) / 60) : 0].join('/');
+  if (!group.some((ep) => state(previous[ep.path]) !== state(watch[ep.path])) &&
+      viewingChoice(group, previous)?.target === viewingChoice(group)?.target) return;
+  refreshDetailContent(f, dialog);
+}
+function refreshDetailContent(f, dialog) {
+  const scroll = dialog.scrollTop;
+  // Stills, descriptions and watched badges can change heights above the focused episode.
+  const anchor = document.activeElement;
+  const top = anchor?._file && dialog.contains(anchor) && anchor.matches('.episode-list > *')
+    ? anchor.getBoundingClientRect().top : undefined;
+  detailPlayback(f, dialog);
+  if (isSeries(f)) renderEpisodes(f, groupFor(f), dialog.querySelector('.detail-lower'));
+  dialog.scrollTop = scroll;
+  if (top === undefined) return;
+  const row = [...dialog.querySelectorAll('.episode-list > *')].find((el) => el._file.path === anchor._file.path);
+  if (row) {
+    row.focus({ preventScroll: true });
+    dialog.scrollTop += row.getBoundingClientRect().top - top;
+  }
+}
+function openDetail(f, { season = null, locate = false } = {}) {
   if (!f) return;
   closeDetail();
   openedPath = f.path;
   const tv = isSeries(f),
     group = groupFor(f),
-    m = effective(f),
-    w = watchInfo(f.path);
+    m = effective(f);
   const box = $('overlay'),
     dialog = el('section', 'modal'),
     head = el('div', 'modal-head'),
@@ -142,13 +278,7 @@ function openDetail(f, season = null) {
     actions = el('div', 'detail-actions'),
     lower = el('section', 'detail-lower');
   cast.hidden = true;
-  const primary = w ? tr('继续播放') : tv ? tr('选集') : tr('播放电影');
-  const play = () => {
-    if (tv && !w) lower.scrollIntoView({ block: 'start', behavior: 'smooth' });
-    else send('play', { path: f.path });
-  };
   actions.append(
-    action(primary, play, 'primary-play', 'play', primary),
     favorite(f),
     textButton(tr('✎ 编辑资料'), () => showEditor(f, dialog)),
     textButton(tr('↗ 在访达中显示'), () => send('reveal', { path: f.path })),
@@ -166,34 +296,23 @@ function openDetail(f, season = null) {
     desc,
     cast,
     actions,
+    el('div', 'row watch-line'),
   );
-  if (w)
-    copy.append(
-      el('div', 'resume-line', remaining(w.duration - w.position)),
-      textButton(
-        tr('↺ 从头播放'),
-        () => send('watch-action', { path: f.path, action: 'restart' }),
-        'secondary sm',
-      ),
-      textButton(
-        tr('✓ 标记为已看'),
-        () => send('watch-action', { path: f.path, action: 'watched' }),
-        'secondary sm',
-      ),
-    );
   head.append(posterElement(f, 'detail-art'), copy);
   artwork(head, f, 'wide');
   const editor = el('div', 'edit-area');
   editor.id = 'detail-editor';
   editor.hidden = true;
   dialog.append(close, head, editor, lower);
+  detailPlayback(f, dialog);
   box.replaceChildren(dialog);
   box.hidden = false;
   $('iina-cinema').inert = true;
   if (tv) {
-    selectedSeason = season ?? seasonOf(f);
+    selectedSeason = season ?? seasonOf(viewingChoice(group)?.target || f);
     renderEpisodes(f, group, lower);
     requestSeason(f, selectedSeason);
+    if (locate) locateEpisode(f, lower);
   } else {
     const file = el('div', 'file-info');
     file.append(

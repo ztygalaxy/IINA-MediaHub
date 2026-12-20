@@ -36,6 +36,7 @@
     </section>
     <section class="settings-card whole">
       <h3>本地封面</h3>
+      <p id="frame-warning" role="status" hidden>本地取帧暂不可用。已有图片仍可使用。请检查系统 Ruby 和“应用程序”中的 IINA，重新开启取帧可重试。</p>
       <div class="launch-row">
         <input type="checkbox" role="switch" class="launch-switch" id="use-frames" /><label
           for="use-frames"
@@ -49,6 +50,13 @@
       <p>片库连续 14 天找不到影片时，自动清除该影片的缓存。保留收藏、播放进度和手动编辑的资料。</p>
       <button id="clear-frames" class="secondary sm">清除取帧缓存</button
       ><span id="frame-note" role="status"></span>
+    </section>
+    <section class="settings-card whole">
+      <div class="launch-row">
+        <input type="checkbox" role="switch" class="launch-switch" id="auto-next" aria-describedby="auto-next-note" checked />
+        <label for="auto-next">智能追剧</label>
+      </div>
+      <p id="auto-next-note">从媒体库播放剧集时，最后 10 秒会显示下一集信息，倒计时结束后自动播放。你可以提前播放或取消本次连播。</p>
     </section>
     <section class="settings-card whole pause-controls">
       <h3>暂停时的影片信息</h3>

@@ -16,12 +16,26 @@ function displayMeta() {
         genres: v.genres?.length ? v.genres : (hint.genres || []).map(tr),
       };
   }
+  // Send just the episode bounds needed on the shelf, not the entire season cache.
+  const limits = new Map();
+  for (const [key, row] of Object.entries(seasonMeta)) {
+    const match = /^tv:(\d+):(\d+)$/.exec(key);
+    if (!match || !row?.episodes?.length) continue;
+    if (!limits.has(match[1])) limits.set(match[1], {});
+    limits.get(match[1])[match[2]] = seasonLimit(row);
+  }
+  for (const [key, value] of Object.entries(display)) {
+    const seasonEnds = value.type === 'tv' && limits.get(String(value.id));
+    if (seasonEnds) display[key] = { ...value, seasonEnds };
+  }
   return display;
 }
 const cinemaStore = '@data/cinema-prefs.json';
 const cinemaPrefs = readJSON(cinemaStore, {}, isPlainObject);
 const cinemaLikes = new Set(Array.isArray(cinemaPrefs.favorites) ? cinemaPrefs.favorites : []);
 let allowFrames = cinemaPrefs.frames !== false;
+let autoNext = cinemaPrefs.autoNext !== false;
+let frameBackend = null;
 const artJobs = new Map();
 let frameQueue = Promise.resolve(),
   frameGeneration = 0;
@@ -31,12 +45,14 @@ function cinemaState() {
     locale: uiLocale,
     pause: cardPrefs,
     frames: allowFrames,
+    framesUnavailable: allowFrames && frameBackend === false,
+    autoNext,
     favorites: Array.from(cinemaLikes),
   };
 }
 function saveCinema() {
   const value = cinemaState();
-  writeJSON(cinemaStore, { pause: value.pause, frames: value.frames, favorites: value.favorites });
+  writeJSON(cinemaStore, { pause: value.pause, frames: value.frames, favorites: value.favorites, autoNext });
   post('cinema-prefs', value);
 }
 function wideFor(m) {
@@ -80,6 +96,40 @@ function tmdbArt(m, wide) {
     }
   });
 }
+// All requests share frameQueue. Verify the app once before using its
+// libraries. A missing runtime must not cause a retry for every poster.
+async function extractFrames(args, eligible) {
+  if (frameBackend === false || !eligible()) return null;
+  const generation = frameGeneration;
+  const ruby = '/usr/bin/ruby';
+  try {
+    if (!frameBackend) {
+      const script = iina.utils.resolvePath(frameScript);
+      if (!script || !iina.file.exists(script) || !iina.file.exists(ruby)) throw Error();
+      const check = await iina.utils.exec('/usr/bin/codesign', [
+        '--verify', '--deep', '--strict',
+        '-R=anchor apple generic and identifier "com.colliderli.iina"', '/Applications/IINA.app',
+      ]);
+      if (generation !== frameGeneration) return null;
+      if (check?.status !== 0) throw Error();
+      frameBackend = script;
+    }
+    if (!eligible()) return null;
+    const result = await iina.utils.exec(ruby, ['--disable-gems', '--', frameBackend, ...args]);
+    // 1 and 10 indicate a missing or incompatible runtime. A failed video
+    // or a decode timeout must not disable subsequent requests.
+    if (!Number.isInteger(result?.status) || result.status < 0 || [1, 10].includes(result.status))
+      throw Error();
+    return result;
+  } catch (_) {
+    if (generation === frameGeneration) {
+      frameBackend = false;
+      log(tr('本地取帧暂不可用。'));
+      post('cinema-prefs', cinemaState());
+    }
+    return null;
+  }
+}
 function frameFor(f, ms = 0) {
   if (skipPath(f.path) || !allowFrames || f.icloud || !f.path.startsWith('/') || !VIDEO.test(f.path))
     return null;
@@ -92,26 +142,17 @@ function frameFor(f, ms = 0) {
       return cached;
     }
     const task = frameQueue.then(async () => {
-      if (
-        !allowFrames ||
-        (ms && ms !== previewKey(f)) ||
-        generation !== frameGeneration ||
-        !items.some((x) => x.path === f.path)
-      )
-        return null;
+      const eligible = () => allowFrames && (!ms || ms === previewKey(f)) &&
+        generation === frameGeneration && !skipPath(f.path) && items.some((x) => x.path === f.path);
+      if (!eligible()) return null;
       try {
         const dest = iina.utils.resolvePath(path);
-        const helper = iina.utils.resolvePath(helperLocation);
-        if (!dest || !helper || !iina.file.exists(helper)) throw Error(tr('未找到取帧程序'));
+        if (!dest) return null;
         const args = [f.path, dest];
         if (ms) args.push((ms / 1000).toFixed(3));
-        const r = await iina.utils.exec(helper, args);
-        if (
-          generation !== frameGeneration ||
-          !allowFrames ||
-          skipPath(f.path) ||
-          (ms && ms !== previewKey(f))
-        ) {
+        const r = await extractFrames(args, eligible);
+        if (!r) return null;
+        if (!eligible()) {
           if (iina.file.exists(path)) iina.file.delete(path);
           return null;
         }
@@ -147,7 +188,7 @@ async function cinemaArtwork(data) {
           const ms = previewKey(f);
           if (ms && allowFrames && !f.icloud) {
             art = await frameFor(f, ms);
-            retryPreview = !art && allowFrames && ms === previewKey(f);
+            retryPreview = !art && allowFrames && frameBackend !== false && ms === previewKey(f);
           }
           if (!art) art = await episodeArt(f, m);
         }
@@ -184,8 +225,16 @@ function bindCinemaWindow() {
   win.onMessage('cinema-frames', (data) => {
     if (!data || typeof data.on !== 'boolean') return;
     allowFrames = data.on;
+    frameBackend = null;
+    recentGalleries.clear();
     frameGeneration++;
     saveCinema();
+  });
+  win.onMessage('auto-next', (data) => {
+    if (typeof data?.on !== 'boolean') return;
+    autoNext = data.on;
+    saveCinema();
+    iina.global.postMessage(null, 'auto-next', { on: autoNext });
   });
   win.onMessage('cinema-clear-frames', () => {
     frameGeneration++;

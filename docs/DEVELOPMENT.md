@@ -2,12 +2,10 @@
 
 ## 本地构建
 
-在 macOS 上准备 Xcode 命令行工具、Python 3.9 或更新版本、Node.js 18 或更新版本，以及与 IINA 所带 libmpv 兼容的开发头文件。构建程序从 `/Applications/IINA.app/Contents/Frameworks` 链接 `libmpv.2.dylib`。本地取帧工具以 macOS 13 为最低目标，包含 Apple Silicon 与 Intel 两种架构，采用本地临时签名。
-
-在项目根目录运行以下命令。把第一行的示例路径换成包含 `mpv/client.h` 的目录。若头文件位于 `/opt/homebrew/include` 或 `/usr/local/include`，可以直接运行 `python3 build.py`。
+准备 Python 3.9 或更新版本和 Node.js 18 或更新版本。在项目根目录运行以下命令。
 
 ```sh
-MPV_INCLUDE_DIR=/path/to/include python3 build.py
+python3 build.py
 node --test tests/runtime.cjs
 python3 -m unittest discover -s tests -p 'test_*.py'
 ```
@@ -19,9 +17,11 @@ python3 -m unittest discover -s tests -p 'test_*.py'
 - `core/` 在 IINA 全局环境运行，管理片库索引、资料匹配、播放进度、持久化和窗口消息。
 - `player/` 处理单个播放器的会话、续播和暂停信息。切换视频时应检查会话是否仍然有效。
 - `view/` 包含媒体库窗口、资料编辑器和 IINA 插件偏好设置。页面通过消息请求宿主执行文件操作。
+- `view/iina.png` 是 IINA 1.5.2 应用图标中原始的 128 × 128 PNG，取自 `IINA.app/Contents/Resources/iina.icns`。构建时将图标嵌入 `library.html`，左上角的首页按钮可离线显示。
 - `shared/` 提供中英文文案、分集规则和图片处理逻辑。新增中文界面文字时同步更新 `en.json`。
-- `native/still.m` 使用本机 libmpv 解码视频并生成图片。
-- `build.py` 指定各个运行环境的加载顺序，检查脚本语法、项目链接和取帧工具签名，再组装安装包。
+- 媒体库和播放浮层共用 `shared/theme.css`。观看状态和进度使用主色 `--accent`（`#7ecbff`），标签底色使用 `--accent-tint`。
+- `frames/capture.rb` 由 macOS 的 `/usr/bin/ruby` 读取。它使用系统 Fiddle 调用 IINA 自带的 libmpv 2，通过 Core Graphics 和 ImageIO 缩放、编码。封面、六张剧照、续看画面共用串行队列。首次取帧前会校验 `/Applications/IINA.app` 的签名。若运行环境不可用，本次会话暂停新取帧，保留已有缓存，关闭后重新开启取帧即可重试。
+- `build.py` 指定各个运行环境的加载顺序，检查脚本语法和项目链接，组装纯文本安装包。
 
 ## 本机验证
 
@@ -34,7 +34,7 @@ python3 -m unittest discover -s tests -p 'test_*.py'
 在 GitHub 的 **Actions → Build and release → Run workflow** 中可以手动试构建。成功后可在运行页面下载保存 7 天的 `mediahub` 产物。手动运行只生成测试包，发布由版本标签触发。
 
 1. 先用 `git pull --ff-only` 同步上次发版的清单。只需更新 `Info.json` 的 `version`，例如 `1.0.1`，保留 `ghVersion`。在 `docs/releases/v1.0.1.md` 准备英文和简体中文更新日志。
-2. 在 macOS 上运行 `bash scripts/build-release.sh v1.0.1` 演练。脚本下载固定版本的 IINA 镜像和 mpv 头文件，验证校验值，只读挂载镜像。构建后检查双架构、签名和真实视频取帧，生成安装包及 SHA-256 文件。
+2. 在已安装 IINA 的 Mac 上运行 `bash scripts/build-release.sh v1.0.1` 演练。脚本检查包内文件、权限和内容，用合成视频验证封面、剧照、续看取帧和缩放，再生成 SHA-256 文件。GitHub Actions 在临时构建机上准备经过校验的 IINA，仅用于测试。
 3. 将代码和日志提交到 `main`，确认更新日志后，在该提交上创建并推送版本标签。
 
 ```sh

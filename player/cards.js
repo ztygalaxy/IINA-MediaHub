@@ -152,6 +152,27 @@ const cinemaCard = (function setupCinemaCard() {
     poll = setTimeout(refresh, Date.now() - pausedAt < 3200 ? 220 : 1500);
   }
   let overlayStarted = false;
+  let nextId = null, chooseNext = null;
+  function showNext(id, info, seconds) {
+    if (!windowReady || paused() || !chooseNext) return false;
+    if (nextId !== id) {
+      hide(true);
+      nextId = id;
+      const p = JSON.stringify({ ...info, id, seconds })
+        .replace(/[\x60$]/g, (c) => (c === '$' ? '\\u0024' : '\\u0060'));
+      overlay.postMessage('up-next', { p });
+      overlay.setClickable(true);
+      overlay.show();
+    } else overlay.postMessage('countdown', { id, seconds });
+    return true;
+  }
+  function hideNext() {
+    if (nextId === null) return;
+    nextId = null;
+    overlay.postMessage('end-countdown', {});
+    overlay.setClickable(false);
+    overlay.hide();
+  }
   function ensureOverlay() {
     if (overlayStarted) return;
     try {
@@ -162,11 +183,13 @@ const cinemaCard = (function setupCinemaCard() {
     overlayStarted = true;
     windowReady = false;
     // loadFile clears the listener table; the document sends a ready handshake after registering.
-    const install = () =>
+    const install = () => {
+      overlay.onMessage('next-action', (data) => chooseNext?.(data));
       overlay.onMessage('cinema-ready', () => {
         windowReady = true;
         show();
       });
+    };
     setTimeout(install, 60);
     setTimeout(() => {
       if (!windowReady) {
@@ -181,7 +204,7 @@ const cinemaCard = (function setupCinemaCard() {
     if (!paused()) {
       stopPoll();
       pausedAt = 0;
-      hide(false);
+      if (nextId === null) hide(false);
       return;
     }
     pausedAt = Date.now();
@@ -207,5 +230,5 @@ const cinemaCard = (function setupCinemaCard() {
     card = null;
     windowReady = shown = overlayStarted = false;
   }
-  return { load, pauseChanged, clear, close };
+  return { load, pauseChanged, clear, close, showNext, hideNext, onNext(fn) { chooseNext = fn; } };
 })();
