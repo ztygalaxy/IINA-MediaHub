@@ -11,12 +11,6 @@ function nextController() {
     restartPath = '';
     return matches;
   }
-  // mpv has already read its watch-later entry here. Override it for this
-  // episode before the first frame, without changing the player's defaults.
-  iina.mpv.addHook?.('on_preloaded', 50, () => {
-    if (restartPath && takeRestart(localPath(iina.mpv.getString('path') || '')))
-      iina.mpv.set('file-local-options/start', '0');
-  });
   function hide() {
     if (displayed) cinemaCard.hideNext();
     displayed = 0;

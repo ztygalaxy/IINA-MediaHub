@@ -67,17 +67,30 @@ function viewingChoice(group, history = watch) {
 // Different encodes of the same episode share one place in the show's count.
 // Unnumbered files have no reliable identity beyond their own path.
 function episodeTally(group) {
-  const episodes = new Set(), completed = new Set();
+  const episodes = new Set(), completed = new Set(), seasons = new Set();
+  let extras = 0;
   for (const f of group) {
     const id = episodeId(f);
-    episodes.add(id);
     if (watch[f.path]?.completed) completed.add(id);
+    if (episodes.has(id)) continue;
+    episodes.add(id);
+    const { season, number } = episodeParts(f);
+    if (season > 0 && number > 0) seasons.add(season);
+    else extras++;
   }
-  return { done: completed.size, total: episodes.size };
+  return { done: completed.size, total: episodes.size, seasons: seasons.size, extras };
+}
+function seriesSummary(group, includeSeasons = false) {
+  const { total, seasons, extras } = episodeTally(group);
+  return [
+    includeSeasons && seasons > 1 && countLabel(seasons, 'season', ' 季'),
+    total > extras && episodesLabel(total - extras),
+    extras && countLabel(extras, 'extra', ' 个附加视频'),
+  ].filter(Boolean).join(' · ');
 }
 function posterState(group) {
   const series = isSeries(group[0]);
-  const { done, total } = series
+  const { done, total, seasons, extras } = series
     ? episodeTally(group)
     : { done: watch[group[0].path]?.completed ? 1 : 0, total: 1 };
   const target = viewingChoice(group)?.target;
@@ -91,13 +104,13 @@ function posterState(group) {
     state.status = {
       kind: 'series',
       compact: count,
-      label: english() ? count + ' watched' : '已看 ' + count + ' 集',
+      label: english() ? count + ' watched' : '已看 ' + count + (extras ? ' 个视频' : ' 集'),
     };
   } else if (progress) {
     const percent = Math.round(progress.percent) + '%';
     if (series) {
       const { season, number } = episodeParts(target);
-      const multi = seasonKeys(group).length > 1;
+      const multi = seasons > 1 || season === 0;
       const code = number === null ? '' : (multi ? 'S' + season : '') + 'E' + number;
       const episode = number === null || multi ? code : episodeLabel(number);
       state.status = {
@@ -114,13 +127,13 @@ function posterState(group) {
 const seasonKeys = (group) => [...new Set(group.map(seasonOf))];
 const firstPlayable = (group) => group.find((x) => !x.icloud) || group[0];
 function seasonLabel(n) {
-  if (n === 'unknown') return tr('其他分集');
+  if (n === 'unknown') return tr('附加视频');
   if (Number(n) === 0) return tr('特别篇');
   return english() ? 'Season ' + n : '第 ' + n + ' 季';
 }
-function tagLine(f, total) {
+function tagLine(f) {
   return [
-    isSeries(f) ? episodesLabel(total) : '',
+    isSeries(f) ? seriesSummary(groupFor(f)) : '',
     releaseYear(f),
     ratingValue(f) ? '★ ' + ratingValue(f).toFixed(1) : '',
   ]
@@ -257,7 +270,27 @@ function renderFolders() {
   $('key-state').textContent = hasKey ? tr('密钥已保存在本机') : tr('尚未设置密钥');
   syncKeyField();
 }
-function render() {
+function wallPosition() {
+  const grid = $('grid');
+  const focused = document.activeElement?.closest('#grid .tile');
+  let card = focused || (detailTrigger?.parentNode === grid && detailTrigger);
+  if (!card && window.scrollY && grid.getBoundingClientRect().top < 0)
+    card = [...grid.children].find((item) => item.getBoundingClientRect().bottom > 0);
+  if (!card) return;
+  const index = [...grid.children].indexOf(card);
+  const top = card.getBoundingClientRect().top;
+  const visible = window.scrollY > 0 && top < innerHeight && card.getBoundingClientRect().bottom > 0;
+  return () => {
+    const next = card.isConnected ? card : [...grid.children].find((item) => item._id === card._id)
+      || grid.children[Math.min(index, grid.childElementCount - 1)];
+    if (detailTrigger === card) detailTrigger = next;
+    if (!next) return;
+    if (focused && !next.contains(document.activeElement)) next.focus({ preventScroll: true });
+    if (visible) window.scrollBy(0, next.getBoundingClientRect().top - top);
+  };
+}
+function render(preservePosition = false) {
+  const restore = preservePosition && wallPosition();
   renderFolders();
   renderNav();
   renderStatus();
@@ -271,19 +304,15 @@ function render() {
   );
   if (!years.includes(Number(decadeFilter))) decadeFilter = 'all';
   select.value = decadeFilter;
-  artObserver?.disconnect();
   const cards = visibleCards();
   renderActiveFilters(cards.length);
   renderContinue(true, cards);
   $('count').textContent = countLabel(cards.length, 'title', ' 部');
-  const grid = $('grid');
   wallPosters.clear();
-  grid.replaceChildren();
-  const fragment = document.createDocumentFragment();
-  for (const f of cards) fragment.append(tile(f));
-  grid.append(fragment);
+  syncTiles($('grid'), cards);
   const empty = $('empty');
   empty.hidden = !!cards.length;
+  if (restore) restore();
   if (empty.hidden) return;
   const state = emptyState();
   empty.replaceChildren(el('h2', '', tr(state.title)));

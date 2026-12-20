@@ -78,12 +78,12 @@ async function enrich(retry = true) {
     }
   }
 }
-async function searchCandidates({ path, query }) {
+async function searchCandidates({ path, query, request }) {
   const f = indexed(path),
     epoch = languageEpoch;
   query = String(query || '').trim();
   if (!tmdbKey || !f || !query || query.length > 150 || /[\\/]/.test(query)) {
-    post('candidates', { path, query, results: [], error: tr('请只输入片名。') });
+    post('candidates', { path, query, request, results: [], error: tr('请只输入片名。') });
     return;
   }
   const type = f.kind === 'series' ? 'tv' : 'movie';
@@ -92,13 +92,13 @@ async function searchCandidates({ path, query }) {
     const results = rankCandidates(rows, query, f.year)
       .slice(0, 15)
       .map(({ r }) => recordFromTMDB(type, r));
-    if (epoch === languageEpoch && indexed(path)) post('candidates', { path, query, results });
+    if (epoch === languageEpoch && indexed(path)) post('candidates', { path, query, request, results });
   } catch (e) {
     if (epoch === languageEpoch)
-      post('candidates', { path, query, results: [], error: redact(e.message) });
+      post('candidates', { path, query, request, results: [], error: redact(e.message) });
   }
 }
-async function applyCandidate({ path, id, mediaKey }) {
+async function applyCandidate({ path, id, mediaKey, replaceManual }) {
   const f = indexed(path),
     epoch = languageEpoch;
   const reject = (error) => post('association', { path, ok: false, error });
@@ -115,16 +115,21 @@ async function applyCandidate({ path, id, mediaKey }) {
     assertLocale(epoch);
     if (indexed(path)?.mediaKey !== key)
       return reject(tr('无法保存修改，请检查影片和分类是否仍在片库中。'));
+    if (replaceManual && !confirmedEdits(key, replaceManual))
+      return reject(tr('手动资料已更改，请重新打开编辑页后再试。'));
     rec.linkedAt = Date.now();
     const previous = meta[key];
     meta[key] = rec;
-    if (!saveMeta()) {
+    const saved = saveMeta();
+    const edits = replaceManual && { ...manualMeta };
+    if (edits) delete edits[key];
+    if (!saved || (edits && !writeJSON(storagePaths.edits, edits))) {
       if (previous) meta[key] = previous;
       else delete meta[key];
+      if (saved) saveMeta();
       throw Error(tr('无法读写本机资料，已保留原文件。'));
     }
-    delete manualMeta[key];
-    saveManual();
+    if (edits) manualMeta = edits;
     delete misses[key];
     saveMisses();
     post('association', { path, ok: true });

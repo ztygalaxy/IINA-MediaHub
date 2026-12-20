@@ -21,25 +21,34 @@ function monitorPlayback() {
   const session = Date.now().toString(36) + Math.random().toString(36).slice(2);
   let current = null,
     offset = null,
-    ended = false,
     lastSent = 0;
   try {
     const hint = /^hub:(\d+)$/.exec(iina.global.getLabel() || '');
     if (hint) offset = Number(hint[1]);
   } catch (_) {}
   const next = offset === null ? null : nextController();
-  if (next) cinemaCard.onNext(next.choose);
+  if (next) {
+    cinemaCard.onNext(next.choose);
+    // Override mpv's watch-later position before the first frame, for this file only.
+    iina.mpv.addHook?.('on_preloaded', 50, () => {
+      if (offset === 0 || next.takeRestart(localPath(iina.mpv.getString('path') || ''))) {
+        offset = null;
+        iina.mpv.set('file-local-options/start', '0');
+      }
+    });
+  }
   function emit(event) {
     if (!current?.path.startsWith('/') || current.duration < 90) return;
     lastSent = Date.now();
     iina.global.postMessage('watch-progress', { session, event, ...current });
   }
   function sample(event) {
-    if (ended && event !== 'loaded') return;
-    ended = false;
+    if (!current && event !== 'loaded') return;
     const path = getPath();
     if (!path) return;
     if (current?.path !== path) {
+      // Pause and time notifications can arrive while mpv is still opening a file.
+      if (event !== 'loaded') return;
       if (current) {
         emit('switch');
         offset = null;
@@ -47,25 +56,29 @@ function monitorPlayback() {
       // Hosts without the pre-load hook use the existing one-shot seek.
       if (next?.takeRestart(path)) offset = 0;
       current = { path, duration: 0, position: 0 };
-      event = 'loaded';
     }
     const seconds = Number(iina.mpv.getNumber('duration'));
     const time = iina.mpv.getNumber('time-pos');
-    if (seconds > 0) current.duration = seconds;
-    if (Number.isFinite(time) && time >= 0 && (time > 0 || current.position < 3))
-      current.position = time;
-    if (offset !== null && seconds > 0) {
+    if (!Number.isFinite(time) || time < 0) return;
+    if (offset !== null) {
+      if (!Number.isFinite(seconds) || seconds <= 0) return;
       const target = offset;
       offset = null;
-      if (target < seconds) {
+      if (target < seconds && target !== time && iina.mpv.getString?.('seekable') !== 'no') {
+        // IINA 1.5.2 treats a rejected core.seekTo as fatal. mpv.command
+        // keeps a file closing during the seek from taking down the host.
         try {
-          iina.core.seekTo(target);
-        } catch (_) {
-          iina.mpv.set('time-pos', target);
-        }
-        current.position = target;
+          if (iina.mpv.command) iina.mpv.command('seek', [String(target), 'absolute+exact']);
+          else iina.mpv.set('time-pos', target);
+        } catch (_) {}
+        return;
       }
     }
+    // A second load event can still carry the position from before the seek.
+    if (!current.duration && iina.mpv.getFlag?.('seeking')) return;
+    if (!current.duration && event === 'tick') event = 'loaded';
+    if (Number.isFinite(seconds) && seconds > 0) current.duration = seconds;
+    if (time > 0 || current.position < 3) current.position = time;
     if (event !== 'tick' || Date.now() - lastSent >= 6000) emit(event);
     next?.tick(current);
   }
@@ -82,7 +95,6 @@ function monitorPlayback() {
     cinemaCard.pauseChanged();
   });
   on('mpv.end-file', () => {
-    ended = true;
     next?.reset();
     emit('ended');
     current = null;
@@ -90,10 +102,10 @@ function monitorPlayback() {
     cinemaCard.clear();
   });
   on('iina.window-will-close', () => {
-    ended = true;
     next?.reset();
     emit('closed');
     current = null;
+    offset = null;
     cinemaCard.close();
   });
 }

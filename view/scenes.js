@@ -276,6 +276,11 @@ function stillStrip(container, scenes, movie = false) {
   }
   requestAnimationFrame(edges);
 }
+function seasonSummary(episodes, done) {
+  if (!done) return seriesSummary(episodes);
+  const label = done + ' / ' + episodes.length + ' ' + tr('已看');
+  return episodeTally(episodes).extras ? seriesSummary(episodes) + ' · ' + label : label;
+}
 function prepareSeason(container, episodes, byNumber, key, done) {
   const row = seasonDetails[key],
     waiting = !!key && !row && selectedSeason !== 'unknown';
@@ -293,20 +298,20 @@ function prepareSeason(container, episodes, byNumber, key, done) {
   const switched = !!old && (old.switched || old.season !== selectedSeason);
   container._season = { season: selectedSeason, row, waiting, episodes, scenes, choice, switched };
   const count = container.querySelector('.season-header .small-note');
-  count.textContent = done ? done + ' / ' + episodes.length + ' ' + tr('已看') : episodesLabel(episodes.length);
+  count.textContent = seasonSummary(episodes, done);
   if (scenes.length > 1) stillStrip(container, scenes);
   updateSeasonHeader(container);
 }
 function episodeThumbnail(ep, n, waiting) {
   const label = n === null ? '—' : String(n).padStart(2, '0');
-  const tile = action(
-    (ep.icloud ? tr('请先在访达中下载再播放') : tr('播放')) + ' · ' + watchTitle(ep),
+  const tile = ep.icloud ? cloudAction(ep, 'episode-thumb', false) : action(
+    tr('播放') + ' · ' + watchTitle(ep),
     () => send('play', { path: ep.path }),
     'episode-thumb',
   );
   if (!waiting) artwork(tile, ep, 'episode', true);
-  tile.disabled = !!ep.icloud;
-  tile.append(el('span', 'episode-num', label), icon('play', true));
+  tile.append(el('span', 'episode-num', label));
+  if (!ep.icloud) tile.append(icon('play', true));
   return tile;
 }
 function requestMovieGallery(f) {

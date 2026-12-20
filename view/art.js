@@ -12,8 +12,8 @@ function uid(f) {
 function artKey(f, mode) {
   if (f.movieShot?.local) mode = 'movie-frame';
   const m = meta[f.mediaKey];
-  const w = watch[f.path],
-    stamp = frames && mode === 'still' ? Math.round((w?.preview ?? w?.position ?? 0) * 1000) : 0;
+  // Playback ticks change position, but only a captured preview changes the image.
+  const stamp = frames && mode === 'still' ? Math.round((watch[f.path]?.preview ?? 0) * 1000) : 0;
   return JSON.stringify([
     uiLocale,
     !!m?.needsLocale,

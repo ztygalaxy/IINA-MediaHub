@@ -50,6 +50,17 @@
 
 <!-- settings -->
 <div id="overlay" class="overlay" hidden></div>
+<dialog id="manual-edits" aria-labelledby="manual-heading" aria-describedby="manual-fields">
+  <form method="dialog">
+    <h3 id="manual-heading"></h3>
+    <p id="manual-fields"></p>
+    <div class="row">
+      <button class="secondary" value="cancel">取消</button>
+      <button class="secondary" value="replace">使用 TMDB 资料</button>
+      <button value="keep" autofocus>保留手动资料</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="discard-edits" aria-labelledby="discard-heading">
   <form method="dialog">
     <h3 id="discard-heading">放弃未保存的修改？</h3>

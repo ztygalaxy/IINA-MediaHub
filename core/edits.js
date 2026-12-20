@@ -28,7 +28,14 @@ function planCategory(f, category) {
   groupNumberedSeries(files, assignments);
   return { assignments, keys: new Set(files.map((item) => item.mediaKey)) };
 }
-function editTitle({ path, mediaKey, category, title, year, overview }, reset = false) {
+// Only remove the exact fields the user reviewed, even if a lookup was slow.
+function confirmedEdits(key, snapshot) {
+  const current = manualMeta[key];
+  return current && isPlainObject(snapshot) &&
+    Object.keys(current).length === Object.keys(snapshot).length &&
+    Object.keys(current).every((field) => current[field] === snapshot[field]);
+}
+function editTitle({ path, mediaKey, category, title, year, overview, replaceManual }, reset = false) {
   const f = indexed(path);
   const reject = (error) => post('local-saved', { path, error: tr(error) });
   const moving = !reset && category !== undefined && category !== f?.category;
@@ -38,8 +45,10 @@ function editTitle({ path, mediaKey, category, title, year, overview }, reset = 
   const plan = moving ? planCategory(f, category) : null;
   const next = { ...manualMeta };
   const edited = reset || [title, year, overview].some((value) => value !== undefined);
-  if (reset) delete next[f.mediaKey];
-  else if (edited) {
+  if (reset) {
+    if (!confirmedEdits(f.mediaKey, replaceManual)) return reject('手动资料已更改，请重新打开编辑页后再试。');
+    delete next[f.mediaKey];
+  } else if (edited) {
     if (typeof year === 'string' && year.trim() && !/^\d{4}$/.test(year.trim()))
       return reject('年份应为四位数字。');
     const patch = {};

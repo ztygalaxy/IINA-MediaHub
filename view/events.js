@@ -24,14 +24,21 @@ function applyProgress(data) {
   renderStatus();
 }
 function updatePrefs(data) {
-  const changed = frames !== data.frames;
+  const previous = likes, locale = uiLocale, before = frames, unavailable = framesUnavailable;
   setUILanguage(data);
   applyPrefs(data);
-  render();
+  const changed = before !== frames;
+  const favoritesChanged = previous.size !== likes.size || [...likes].some((id) => !previous.has(id));
+  if (changed || locale !== uiLocale || unavailable !== framesUnavailable || (active === 'saved' && favoritesChanged))
+    render(true);
+  else if (favoritesChanged) {
+    for (const card of document.querySelectorAll('.tile'))
+      if (previous.has(card._id) !== likes.has(card._id)) card._favorite();
+  }
+  if (favoritesChanged || locale !== uiLocale)
+    for (const b of document.querySelectorAll('.like-btn')) b._favorite();
   if (changed) refreshArt();
   const f = items.find((x) => x.path === openedPath);
-  const favoriteButton = $('overlay').querySelector('.like-btn');
-  if (f && favoriteButton) favoriteButton.replaceWith(favorite(f));
   if (f && changed && !isSeries(f)) requestMovieGallery(f);
 }
 function applyLibrary(data) {
@@ -56,17 +63,18 @@ function applyLibrary(data) {
   applyProgress(data);
   renderExcluded(data.excluded || []);
   renderLaunch(data.launch);
-  render();
+  render(true);
   if (openedPath) {
     const f = items.find((x) => x.path === openedPath);
     // A background refresh must not replace the form while the user is typing.
+    $('overlay').querySelector('.like-btn')?._favorite();
     if (editorSession) {
       if (f) refreshDetailWatch(previousWatch);
     } else if (!f) dismissDetail();
     else if (
       refreshDetailOnNextLibrary ||
       (oldGroup && (oldGroup.length !== groupFor(f).length ||
-        oldGroup.some((ep, i) => ep.path !== groupFor(f)[i].path))) ||
+        oldGroup.some((ep, i) => ep.path !== groupFor(f)[i].path || !!ep.icloud !== !!groupFor(f)[i].icloud))) ||
       previous !== meta[f.mediaKey]?.id ||
       before?.mediaKey !== f.mediaKey
     )
@@ -141,7 +149,7 @@ function bindNavigation() {
     if (e.target === $('overlay')) closeDetail();
   };
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && openedPath && !$('settings-window').open && !$('discard-edits').open && !$('play-error').open) {
+    if (e.key === 'Escape' && openedPath && !document.querySelector('dialog[open]')) {
       e.preventDefault();
       closeDetail();
     }

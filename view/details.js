@@ -11,7 +11,7 @@ function episodeMenu(menu, ep) {
   const command = (action) => () => send('watch-action', { path: ep.path, action });
   menu.replaceChildren(
     textButton(tr('在访达中显示'), () => send('reveal', { path: ep.path }), 'sm'),
-    textButton(tr('从头播放'), command('restart'), 'sm'),
+    ...(ep.icloud ? [] : [textButton(tr('从头播放'), command('restart'), 'sm')]),
     watch[ep.path]?.completed
       ? textButton(tr('标记为未看'), command('unwatched'), 'sm')
       : textButton(tr('标记为已看'), command('watched'), 'sm'),
@@ -44,7 +44,7 @@ function episodeRow(entry, info, waiting, upcoming, choose) {
     heading.append(el('span', 'episode-state' + (upcoming && !w ? ' next' : ''), status));
   }
   copy.append(heading);
-  const summary = ep.icloud && files.length === 1 ? tr('已存储在 iCloud') : info?.overview;
+  const summary = ep.icloud ? tr('请先在访达中下载再播放') : info?.overview;
   if (summary) copy.append(el('div', 'episode-summary', summary));
   if (w) {
     const progress = el('div', 'episode-bar'),
@@ -53,12 +53,11 @@ function episodeRow(entry, info, waiting, upcoming, choose) {
     progress.append(bar);
     copy.append(progress);
   }
-  const play = textButton(
+  const play = ep.icloud ? cloudAction(ep, 'ep-play sm') : textButton(
     w ? tr('▶ 继续播放') : tr('▶ 播放'),
     () => send('play', { path: ep.path }),
     'ep-play sm',
   );
-  play.disabled = !!ep.icloud;
   const more = el('div', 'episode-more'),
     menu = el('div', 'ep-menu'),
     toggle = textButton('⋯', null, 'secondary sm');
@@ -123,17 +122,20 @@ function renderEpisodes(f, group, container) {
   const header = el('div', 'season-header'),
     tools = el('div', 'season-tools row'),
     tabs = el('div', 'season-tabs');
-  const { target, currentId, upcoming } = detailDestination(f, group, choices);
+  let { target, currentId, upcoming } = detailDestination(f, group, choices);
   const rerender = () => renderEpisodes(f, group, container);
   header.append(el('h3', '', tr('选集')), el('span', 'small-note'));
-  if (currentId) {
+  function updateLocator() {
+    tools.querySelector('.episode-locate')?.remove();
+    if (!currentId) return;
     const label = upcoming ? tr('定位下一集') : tr('定位当前集');
-    tools.append(action(
+    tools.prepend(action(
       label + ' · ' + (seasonEpisodeLabel(target) || target.name),
       () => locateEpisode(f, container),
       'episode-locate secondary sm', 'locate', label,
     ));
   }
+  updateLocator();
   tools.append(
     seasonActions(episodes, selectedSeason),
     textButton(
@@ -170,7 +172,7 @@ function renderEpisodes(f, group, container) {
   if (details?.error) container.append(el('p', 'small-note', details.error));
   const list = el('div', 'episode-list' + (compactEpisodes ? ' compact' : ''));
   let extras;
-  for (const entry of entries) {
+  function makeRow(entry) {
     const { file: ep, done, id } = entry;
     const n = episodeParts(ep).number;
     const current = currentId === id;
@@ -178,12 +180,16 @@ function renderEpisodes(f, group, container) {
     if (compactEpisodes) {
       row = textButton(
         (done ? '✓ ' : '') + (n ?? ep.name),
-        () => send('play', { path: ep.path }),
+        () => send(ep.icloud ? 'reveal' : 'play', { path: ep.path }),
         current ? 'live' : done ? 'watched' : '',
       );
-      row.disabled = !!ep.icloud;
       row.title = (byNumber.get(n)?.name || ep.name) + ' · ' +
-        (done ? tr('已看') : watchInfo(ep.path) ? tr('继续播放') : tr('未看'));
+        (ep.icloud ? tr('在访达中显示') + ' · ' + tr('请先在访达中下载再播放')
+          : done ? tr('已看') : watchInfo(ep.path) ? tr('继续播放') : tr('未看'));
+      if (ep.icloud) {
+        row.prepend('☁ ');
+        row.setAttribute('aria-label', row.title);
+      }
     } else row = episodeRow(entry, byNumber.get(n), container._season.waiting, current && upcoming, (selected) => {
       choices.set(id, selected.path);
       const dialog = container.closest('.modal');
@@ -195,18 +201,48 @@ function renderEpisodes(f, group, container) {
     });
     row._file = ep;
     if (current) row.setAttribute('aria-current', 'true');
-    if (compactEpisodes && n === null) {
+    return row;
+  }
+  const rows = new Map();
+  for (const entry of entries) {
+    const row = makeRow(entry);
+    rows.set(entry.id, row);
+    if (compactEpisodes && episodeParts(entry.file).number === null) {
       extras ??= el('div', 'episode-list compact episode-files');
       extras.append(row);
     } else list.append(row);
   }
   if (list.childElementCount) container.append(list);
   if (extras) container.append(extras);
+  // A watch message cannot change the season artwork, tabs or file list.
+  // Keep those controls mounted so a focused still stays in view.
+  container._refreshProgress = (changed) => {
+    const next = detailDestination(f, group, choices);
+    if (next.target !== target || next.currentId !== currentId || next.upcoming !== upcoming) {
+      changed.add(currentId);
+      changed.add(next.currentId);
+      ({ target, currentId, upcoming } = next);
+      updateLocator();
+    }
+    const updated = seasonEntries(group, selectedSeason, choices);
+    header.querySelector('.small-note').textContent = seasonSummary(episodes, updated.filter((e) => e.done).length);
+    for (const entry of updated) {
+      const row = rows.get(entry.id);
+      if (!changed.has(entry.id) && row._file === entry.file) continue;
+      if (activeEpisodeMenu && row.contains(activeEpisodeMenu.button)) closeEpisodeMenu();
+      const thumbnail = row.querySelector('.episode-thumb');
+      if (thumbnail) episodeObserver?.unobserve(thumbnail);
+      const replacement = makeRow(entry);
+      row.replaceWith(replacement);
+      rows.set(entry.id, replacement);
+    }
+  };
 }
 function closeDetail() {
   guardEdits(dismissDetail);
 }
-function dismissDetail() {
+let detailTrigger = null;
+function dismissDetail(reopening = false) {
   editorSession = null;
   endEpisodeView();
   releaseCast();
@@ -218,6 +254,10 @@ function dismissDetail() {
   openedPath = '';
   selectedSeason = null;
   currentSeasonRequest = '';
+  if (!reopening) {
+    detailTrigger?.focus({ preventScroll: true });
+    detailTrigger = null;
+  }
 }
 function detailPlayback(f, dialog) {
   const tv = isSeries(f),
@@ -234,11 +274,15 @@ function detailPlayback(f, dialog) {
     else send('play', { path: target.path });
   };
   actions.querySelector('.primary-play')?.remove();
-  const playButton = action(primary, play, 'primary-play', 'play', primary);
-  playButton.disabled = !!target.icloud && (!tv || !!currentId);
+  const playButton = target.icloud ? cloudAction(target, 'primary-play')
+    : action(primary, play, 'primary-play', 'play', primary);
   actions.prepend(playButton);
   dialog.querySelector('.detail-reveal').onclick = () => send('reveal', { path: target.path });
   line.replaceChildren();
+  if (target.icloud) {
+    line.append(el('span', 'small-note', tr('请先在访达中下载再播放')));
+    return;
+  }
   if (tv && !w) {
     if (currentId) line.append(el('span', '', seasonEpisodeLabel(target)));
     return;
@@ -262,11 +306,11 @@ function refreshDetailWatch(previous) {
   if (!f) return;
   const group = groupFor(f);
   const state = (w) => [!!w?.completed, resumable(w) ? Math.ceil((w.duration - w.position) / 60) : 0].join('/');
-  if (!group.some((ep) => state(previous[ep.path]) !== state(watch[ep.path])) &&
-      viewingChoice(group, previous)?.target === viewingChoice(group)?.target) return;
-  refreshDetailContent(f, dialog);
+  const changed = new Set(group.filter((ep) => state(previous[ep.path]) !== state(watch[ep.path])).map(episodeId));
+  if (!changed.size && viewingChoice(group, previous)?.target === viewingChoice(group)?.target) return;
+  refreshDetailContent(f, dialog, changed);
 }
-function refreshDetailContent(f, dialog) {
+function refreshDetailContent(f, dialog, changed) {
   const scroll = dialog.scrollTop;
   const anchor = document.activeElement;
   const focused = dialog.contains(anchor) && anchor.closest('.episode-list > *');
@@ -276,7 +320,11 @@ function refreshDetailContent(f, dialog) {
   const expanded = new Set([...dialog.querySelectorAll('.version-panel:not([hidden])')]
     .map((panel) => episodeId(panel.closest('.episode-row')._file)));
   detailPlayback(f, dialog);
-  if (isSeries(f)) renderEpisodes(f, groupFor(f), dialog.querySelector('.detail-lower'));
+  if (isSeries(f)) {
+    const lower = dialog.querySelector('.detail-lower');
+    if (changed) lower._refreshProgress(changed);
+    else renderEpisodes(f, groupFor(f), lower);
+  }
   // Restore panel heights before scrolling. A new progress record can change
   // the default file for a row while the user is looking at another version.
   let row;
@@ -289,6 +337,10 @@ function refreshDetailContent(f, dialog) {
   }
   dialog.scrollTop = scroll;
   if (!row) return;
+  if (anchor.isConnected) {
+    restoreEpisodePosition(dialog, versionControl ? anchor : row, top, anchor);
+    return;
+  }
   let control;
   if (anchor.matches('.version-option')) {
     control = [...row.querySelectorAll('.version-option')]
@@ -296,9 +348,10 @@ function refreshDetailContent(f, dialog) {
   } else if (anchor.matches('.version-toggle')) control = row.querySelector('.version-toggle');
   restoreEpisodePosition(dialog, control || row, top);
 }
-function openDetail(f, { season = null, locate = false } = {}) {
+function openDetail(f, { season = null, locate = false, trigger = null } = {}) {
   if (!f) return;
-  dismissDetail();
+  if (!openedPath || trigger) detailTrigger = trigger || document.activeElement;
+  dismissDetail(true);
   openedPath = f.path;
   const tv = isSeries(f),
     group = groupFor(f),
@@ -319,7 +372,7 @@ function openDetail(f, { season = null, locate = false } = {}) {
   const metaRow = el('div', 'detail-meta');
   if (releaseYear(f)) metaRow.append(el('span', '', releaseYear(f)));
   if (ratingValue(f)) metaRow.append(el('span', 'rating', '★ ' + ratingValue(f).toFixed(1) + '/10'));
-  if (tv) metaRow.append(el('span', '', episodesLabel(episodeTally(group).total)));
+  if (tv) metaRow.append(el('span', '', seriesSummary(group)));
   if (m.genres?.length) metaRow.append(el('span', '', m.genres.join(' · ')));
   const cast = el('section', 'detail-cast'),
     actions = el('div', 'detail-actions'),

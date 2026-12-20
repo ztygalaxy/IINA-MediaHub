@@ -523,8 +523,15 @@ a:hover {
   background: var(--accent);
 }
 .ep-play.sm {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   height: var(--control-height);
   padding: 0 15px;
+}
+.ep-play.sm svg {
+  width: 15px;
+  height: 15px;
 }
 .episode-more {
   position: relative;
@@ -566,7 +573,13 @@ a:hover {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+#manual-fields {
+  margin-top: 10px;
+  line-height: 1.6;
+}
+#manual-edits,
 #discard-edits {
+  max-width: min(480px, 94vw);
   color: inherit;
   background: #1c1d22;
   padding: 24px;
@@ -574,9 +587,11 @@ a:hover {
   border-radius: 18px;
   box-shadow: 0 14px 60px #0008;
 }
+#manual-edits::backdrop,
 #discard-edits::backdrop {
   background: #0008;
 }
+#manual-edits .row,
 #discard-edits .row {
   margin-top: 20px;
   justify-content: flex-end;

@@ -233,9 +233,12 @@ test('only the first playlist item seeks, file URL is decoded and stream queries
         },
         paused: false,
       },
-      seekTo: (t) => seeks.push(t),
+      seekTo: () => seeks.push('unsafe'),
     },
-    mpv: { getNumber: (key) => (key === 'duration' ? 2000 : 13) },
+    mpv: {
+      getNumber: (key) => (key === 'duration' ? 2000 : 13),
+      command: (name, args) => seeks.push([name, ...args]),
+    },
     event: { on: (key, fn) => (hooks[key] = fn) },
   };
   vm.runInNewContext(read(info.entry), {
@@ -248,11 +251,11 @@ test('only the first playlist item seeks, file URL is decoded and stream queries
   });
   hooks['iina.file-loaded']();
   hooks['mpv.file-loaded']();
-  assert.equal(sent[0][1].path, '/Demo/One # 1.mp4');
+  assert.equal(sent.find(([key]) => key === 'watch-progress')[1].path, '/Demo/One # 1.mp4');
   hooks['mpv.end-file']();
   url = 'https://invalid.example/Video.mp4?opaque=test-only';
   hooks['iina.file-loaded']();
-  assert.deepEqual(seeks, [217]);
+  assert.deepEqual(seeks, [['seek', '217', 'absolute+exact']]);
   assert(!JSON.stringify(sent).includes('opaque'));
   assert(sent.some(([k, s]) => k === 'cinema-lookup' && s.path === 'stream:Video.mp4'));
 });
@@ -494,6 +497,70 @@ test('invalid or unwritable combined saves leave category and manual metadata un
   }
 });
 
+test('rematching preserves local edits by default and requires the reviewed values to overwrite them', async () => {
+  const { run, handlers, storage, iina, events } = setup({}, { cinemaLanguage: 'en' });
+  await handlers['add-path']({ path: '/Demo' });
+  const { path, mediaKey } = run("items.find(f => f.kind === 'films')");
+  const edited = { title: 'Local', year: '1998', overview: 'My notes' };
+  await handlers['save-local-meta']({ path, ...edited });
+  const edits = () => JSON.parse(storage['@data/edits.json'])[mediaKey];
+  run("tmdbKey = 'sample'");
+  iina.http.get = async () => ({ statusCode: 200, data: { id: 23, title: 'New match' } });
+  const match = { path, mediaKey, id: 23 };
+  await handlers['apply-candidate'](match);
+  assert(events.find(([k]) => k === 'association')[1].ok);
+  assert.equal(run("Object.values(meta)[0].title"), 'New match');
+  assert.deepEqual(edits(), edited);
+  let finish;
+  iina.http.get = () => new Promise((resolve) => { finish = resolve; });
+  const pending = handlers['apply-candidate']({ ...match, id: 24, replaceManual: edited });
+  await new Promise((resolve) => setImmediate(resolve));
+  await handlers['save-local-meta']({ path, year: '2001' });
+  finish({ statusCode: 200, data: { id: 24, title: 'Late match' } });
+  await pending;
+  assert.equal(run('Object.values(meta)[0].id'), 23);
+  await handlers['reset-local-meta']({ path, mediaKey, replaceManual: edited });
+  assert.equal(edits().year, '2001');
+  const approved = edits();
+  iina.http.get = async () => ({ statusCode: 200, data: { id: 24, title: 'Another match' } });
+  const write = iina.file.write;
+  iina.file.write = (key, value) => {
+    if (key === '@data/edits.json') throw Error('full');
+    write(key, value);
+  };
+  await handlers['apply-candidate']({ ...match, id: 24, replaceManual: approved });
+  assert.equal(run('Object.values(meta)[0].id'), 23);
+  assert.deepEqual(edits(), approved);
+  iina.file.write = write;
+  await handlers['apply-candidate']({ ...match, id: 24, replaceManual: approved });
+  assert.equal(run('Object.values(meta)[0].id'), 24);
+  assert.equal(edits(), undefined);
+  await handlers['save-local-meta']({ path, ...edited });
+  await handlers['reset-local-meta']({ path, mediaKey, replaceManual: edited });
+  assert.equal(edits(), undefined);
+});
+
+test('candidate results belong to one request and the current input, even after retyping the same title', async () => {
+  const { run, handlers, events, iina } = setup({}, { cinemaLanguage: 'en' });
+  await handlers['add-path']({ path: '/Demo' });
+  const path = run('items[0].path');
+  run("tmdbKey = 'sample'");
+  iina.http.get = async () => ({ statusCode: 200, data: { results: [] } });
+  await handlers['search-candidates']({ path, query: 'Signal', request: 7 });
+  await handlers['search-candidates']({ path, query: '', request: 8 });
+  iina.http.get = async () => ({ statusCode: 401 });
+  await handlers['search-candidates']({ path, query: 'Signal', request: 9 });
+  assert.deepEqual(events.filter(([k]) => k === 'candidates').map(([, r]) => r.request), [7, 8, 9]);
+  const view = libraryView();
+  view(`openedPath = '/show';
+    matching = {path:openedPath, request:9, query:'Signal', input:{value:'Friends'},
+      results:{replaceChildren(){}}, note:{textContent:'waiting'}};
+    const deliver = request => showCandidates({path:openedPath, query:'Signal', request, results:[], error:'done'})`);
+  assert.equal(view('deliver(9); matching.note.textContent'), 'waiting');
+  assert.equal(view("matching.input.value = 'Signal'; deliver(7); matching.note.textContent"), 'waiting');
+  assert.equal(view('deliver(9); matching.note.textContent'), 'done');
+});
+
 function windowGestures({ reducedMotion = false } = {}) {
   const { handlers, iina } = setup();
   const frames = [], listeners = {};
@@ -645,15 +712,46 @@ test('window frame messages require a complete, positive size or coordinates onl
   assert.equal(frames.length, 0);
 });
 
+test('playback ticks update the existing rail in place and only a new preview requests art', () => {
+  const nodes = {
+    search: { value: '' }, 'rail-head': { style: { removeProperty() {} } },
+    'continue-list': { updateEdges() {}, children: [] },
+  };
+  const run = libraryView({ document: { getElementById: id => nodes[id] ??= {}, addEventListener() {} } });
+  run(`renderHero = () => {};
+    items = [{ path:'/film', title:'Movie', mediaKey:'film', kind:'films' }];
+    buildGroups();
+    let builds = 0, requests = 0;
+    requestArt = () => requests++;
+    const track = {firstChild:{style:{}}, setAttribute(){}}, sub = {};
+    syncTiles = rail => {
+      builds++;
+      rail.children = [{_file:items[0], firstElementChild:{_file:items[0],dataset:{art:'still'},
+        _stamp:artKey(items[0],'still'), _key:'loaded'},
+        querySelector: selector => selector === '.track' ? track : sub}];
+    };
+    const tick = (position, preview = 90) => {
+      watch['/film'] = {duration:600, position, preview, updatedAt:position};
+      renderContinue();
+    };
+    tick(90); tick(96); tick(108); tick(180)`);
+  assert.equal(run('builds'), 1);
+  assert.equal(run('track.firstChild.style.width'), '30%');
+  assert.equal(run('sub.textContent'), '剩余 7 分钟');
+  assert.equal(run('requests'), 0);
+  assert.equal(run('tick(181,181); tick(187,181); requests'), 1);
+  assert.equal(run('builds'), 1);
+});
+
 test('home fills only vacant columns with picks and keeps the continue count and order', () => {
   const nodes = {
     search: { value: '' }, 'continue-section': {}, 'rail-count': {}, 'picks-heading': {},
     'rail-head': { style: { setProperty() {}, removeProperty() {} } },
-    'continue-list': { updateEdges() {}, replaceChildren(...cards) { this.cards = cards; } },
+    'continue-list': { children: [], updateEdges() {}, replaceChildren(...cards) { this.cards = cards; } },
   };
   const run = libraryView({ document: { getElementById: id => nodes[id] ??= {}, addEventListener() {} } });
   run(`renderHero = () => {};
-    tile = (f, wide, choice) => (choice ? '+' : '') + uid(f);
+    syncTiles = (rail, files) => rail.replaceChildren(...files.map(f => (railChoices.has(uid(f)) ? '+' : '') + uid(f)));
     items = ['a', 'b', 'c', 'd', 'e', 'f'].map(key => ({
       path: key, mediaKey: key, kind: 'series', title: key, episodeNumber: 1
     }));
@@ -704,11 +802,11 @@ test('picks prefer series, skip dismissed shows and cloud placeholders, then use
 test('unmatched videos fill unused rail slots only when local artwork is enabled', () => {
   const nodes = {
     search: { value: '' }, 'rail-head': { style: { setProperty() {}, removeProperty() {} } },
-    'continue-list': { updateEdges() {}, replaceChildren(...cards) { this.cards = cards; } },
+    'continue-list': { children: [], updateEdges() {}, replaceChildren(...cards) { this.cards = cards; } },
   };
   const run = libraryView({ document: { getElementById: id => nodes[id] ??= {}, addEventListener() {} } });
   run(`renderHero = () => {};
-    tile = f => uid(f);
+    syncTiles = (rail, files) => rail.replaceChildren(...files.map(uid));
     items = ['watching','hidden','cloud','local','movie','matched'].map(key => ({
       title:key, path:key, mediaKey:key, kind:['movie','matched'].includes(key) ? 'films' : 'series',
       icloud:key === 'cloud'
@@ -788,9 +886,9 @@ test('episode totals distinguish seasons and unnumbered files but count alternat
   assert.equal(run('show().total'), 4);
   assert.equal(run('show().status.label'), 'S2E1 · 50%');
   run('watch.f0 = watch.f1 = {completed: true, updatedAt: 3}');
-  assert.equal(run('show().status.label'), '已看 1/4 集');
+  assert.equal(run('show().status.label'), '已看 1/4 个视频');
   run('watch.f2 = watch.f3 = {completed: true, updatedAt: 5}');
-  assert.equal(run('show().status.label'), '已看 3/4 集');
+  assert.equal(run('show().status.label'), '已看 3/4 个视频');
   assert.equal(run('watch.f4 = {completed: true, updatedAt: 6}; show().status.kind'), 'watched');
 });
 
@@ -816,6 +914,41 @@ test('season and hero count each episode once and preserve individual version st
   assert.equal(run('watch[items[1].path].position'), 580);
   assert(run('watch[items[0].path].completed'));
   assert(run('choices.clear(); items[0].icloud=true; rows()[0].file === items[1]'));
+});
+
+test('extras do not create seasons or inflate episode counts in either language', () => {
+  const run = libraryView();
+  run(`items = Array.from({length:16}, (_, i) => ({path:'s'+i, episodeNumber:i+1, kind:'series', mediaKey:'s'}));
+    items.push({...items[0], path:'4k'}, {kind:'series', mediaKey:'s', path:'behind-the-scenes'});
+    buildGroups()`);
+  assert.equal(run('tvCount(items[0])'), '16 集 · 1 个附加视频');
+  assert.equal(run('tagLine(items[0])'), '16 集 · 1 个附加视频');
+  assert.equal(run('caption(items[1], {duration:600,position:60})'), '第 2 集 · 剩余 9 分钟');
+  assert.equal(run('seasonEntries(items, "unknown", new Map())[0].file.path'), 'behind-the-scenes');
+  assert.equal(run('uiLocale = "en-US"; tvCount(items[0])'), '16 episodes · 1 extra');
+  run(`items.push({...items[0], seasonNumber:0, path:'special'},
+    {...items[0], seasonNumber:0, path:'special-alt'},
+    {...items[0], seasonNumber:2, episodeNumber:null, path:'bonus'});
+    buildGroups()`);
+  assert.equal(run('tvCount(items[0])'), '16 episodes · 3 extras');
+  assert.equal(run('seriesSummary(items.slice(-1))'), '1 extra');
+});
+
+test('cloud controls reveal the file and omit restart while local copies remain playable', () => {
+  const run = libraryView();
+  run(`const cloud = {path:'/cloud.icloud', title:'Movie', kind:'films', icloud:true};
+    const local = {...cloud, path:'/movie.mp4',icloud:false};
+    const messages = [];
+    send = (name,data) => messages.push([name,data.path]);
+    action = (label,fn) => ({label, fn});
+    textButton = (label,fn) => ({label,fn});
+    const menu = {replaceChildren(...entries){ this.entries = entries; }};
+    cloudAction(cloud, 'play-hot', false).fn({stopPropagation(){}});
+    episodeMenu(menu, cloud)`);
+  assert.equal(run('messages.flat().join()'), 'reveal,/cloud.icloud');
+  assert(!run("menu.entries.some(b => b.label === '从头播放')"));
+  assert(run("episodeMenu(menu, local); menu.entries.some(b => b.label === '从头播放')"));
+  assert(run('firstPlayable([cloud,local]) === local'));
 });
 
 test('switching versions in details keeps the episode and distinguishes a real next episode', () => {
@@ -1060,7 +1193,7 @@ test('an unavailable decoder is checked once across the gallery, poster and resu
   assert(!run('cinemaState().framesUnavailable'));
 });
 
-function playback(label = 'hub:0', preload = true) {
+function playback(label = 'hub:0', preload = true, autoLoad = true) {
   const hooks = {}, listener = {}, overlay = {}, sent = [], calls = [], queue = [], seeks = [];
   const status = { url: '/Demo/Show.S01E01.mp4', paused: false };
   let time = 0;
@@ -1079,8 +1212,9 @@ function playback(label = 'hub:0', preload = true) {
     },
     file: { exists: p => p === next },
     playlist: { add: (p, pos) => calls.push(['add', p, pos]), playNext: () => calls.push(['advance']) },
-    core: { status, seekTo: (t) => seeks.push(t), open: (path) => calls.push(['open', path]) },
+    core: { status, seekTo: () => seeks.push('unsafe'), open: (path) => calls.push(['open', path]) },
     mpv: {
+      command: (name, [target, mode]) => seeks.push(name === 'seek' && mode === 'absolute+exact' ? Number(target) : 'unexpected'),
       addHook: preload ? (key, priority, cb) => (hooks[key] = cb) : undefined,
       getNumber: (k) => ({ duration: 2000, 'time-pos': time, 'playlist-pos': 0, 'playlist-count': queue.length + 1 })[k],
       getString: (key) => key === 'path' ? status.url : key === 'loop-file' ? 'no' : queue[0],
@@ -1102,9 +1236,104 @@ function playback(label = 'hub:0', preload = true) {
     tick(1990);
     return req[1].id;
   };
-  hooks['mpv.file-loaded']();
-  return { calls, hooks, listener, overlay, sent, status, tick, result, lookup, next, queue, seeks };
+  if (autoLoad) hooks['mpv.file-loaded']();
+  return { calls, hooks, listener, overlay, sent, status, tick, result, lookup, next, queue, seeks, mpv: iina.mpv };
 }
+
+test('play starts at zero without a seek and does not override subsequent playlist items', () => {
+  const t = playback('hub:0', true, false);
+  t.tick(128);
+  t.hooks.on_preloaded();
+  t.tick(0);
+  t.hooks['mpv.file-loaded']();
+  t.hooks['iina.file-loaded']();
+  t.hooks['mpv.end-file']();
+  t.status.url = t.next;
+  t.hooks.on_preloaded();
+  t.tick(300);
+  t.hooks['mpv.file-loaded']();
+  assert.deepEqual(t.seeks, []);
+  assert.deepEqual(t.calls, [['file-local-options/start', '0']]);
+  assert.equal(t.sent.filter(([k]) => k === 'watch-progress').at(-1)[1].position, 300);
+  const external = playback('external', true, false);
+  external.tick(100);
+  external.hooks['mpv.file-loaded']();
+  assert.deepEqual(external.seeks, []);
+  assert.deepEqual(external.calls, []);
+});
+
+test('resume waits for a real load and a valid duration, then reports the actual position', () => {
+  const t = playback('hub:217', true, false);
+  const progress = () => t.sent.filter(([k]) => k === 'watch-progress');
+  t.tick(1999.8);
+  t.hooks['mpv.pause.changed']();
+  assert.deepEqual(t.seeks, []);
+  assert.deepEqual(t.sent, []);
+  const get = t.mpv.getNumber;
+  t.mpv.getNumber = key => key === 'duration' ? 0 : get(key);
+  t.hooks['iina.file-loaded']();
+  assert.deepEqual(t.seeks, []);
+  t.mpv.getNumber = get;
+  t.hooks['mpv.file-loaded']();
+  assert.deepEqual(t.seeks, [217]);
+  t.mpv.getFlag = key => key === 'seeking';
+  t.hooks['iina.file-loaded']();
+  assert.deepEqual(progress(), []);
+  t.mpv.getFlag = () => false;
+  t.tick(217.25);
+  assert.equal(progress()[0][1].event, 'loaded');
+  assert.equal(progress()[0][1].position, 217.25);
+  t.hooks['iina.file-loaded']();
+  assert.deepEqual(t.seeks, [217]);
+  assert(!t.sent.some(([k]) => k === 'next-query'));
+});
+
+test('closing or abandoning an opening file drops its pending resume', () => {
+  for (const event of ['mpv.end-file', 'iina.window-will-close']) {
+    const t = playback('hub:217', true, false);
+    t.tick(10);
+    t.hooks[event]();
+    t.tick(15);
+    t.status.url = t.next;
+    t.hooks['mpv.file-loaded']();
+    assert.deepEqual(t.seeks, []);
+    assert(!t.sent.some(([key, data]) => key === 'watch-progress' && data.path !== t.next));
+  }
+});
+
+test('a refused resume never calls the fatal host seek or invents progress', () => {
+  for (const failure of ['throw', 'ignored', 'unseekable']) {
+    const t = playback('hub:217', true, false);
+    let attempts = 0;
+    t.mpv.command = () => {
+      attempts++;
+      if (failure === 'throw') throw new Error('file closed');
+    };
+    if (failure === 'unseekable') t.mpv.getString = () => 'no';
+    t.tick(18);
+    t.hooks['mpv.file-loaded']();
+    t.hooks['iina.file-loaded']();
+    t.tick(19);
+    assert.equal(attempts, failure === 'unseekable' ? 0 : 1);
+    assert.deepEqual(t.seeks, []);
+    const reports = t.sent.filter(([key]) => key === 'watch-progress');
+    assert(reports.length && reports.every(([, data]) => data.position === 18 || data.position === 19));
+  }
+});
+
+test('without preloading, restart overrides native progress only when necessary', () => {
+  const t = playback('hub:0', false, false);
+  t.tick(110);
+  assert.deepEqual(t.seeks, []);
+  t.hooks['mpv.file-loaded']();
+  t.hooks['iina.file-loaded']();
+  assert.deepEqual(t.seeks, [0]);
+  assert.deepEqual(playback('hub:0', false).seeks, []);
+  const legacy = playback('hub:217', false, false);
+  delete legacy.mpv.command;
+  legacy.hooks['mpv.file-loaded']();
+  assert.deepEqual(legacy.calls, [['time-pos', 217]]);
+});
 
 test('countdown is driven by playback, suspends on pause and rejects stale clicks or replies', () => {
   const t = playback();
@@ -1211,7 +1440,7 @@ test('cancel, disabling autoplay and switching to a different file preserve nati
     t.hooks.on_preloaded();
     t.hooks['mpv.file-loaded']();
     assert(!t.calls.some(([key]) => key === 'file-local-options/start'));
-    assert.deepEqual(t.seeks, [0]);
+    assert.deepEqual(t.seeks, []);
   }
 });
 

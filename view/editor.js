@@ -1,4 +1,30 @@
 let editorSession = null;
+let searchSequence = 0;
+function confirmManualEdits(key, rematch, proceed) {
+  const session = editorSession;
+  const saved = manualMeta[key];
+  const fields = { title: tr('显示片名'), year: tr('年份'), overview: tr('自定义简介') };
+  const labels = Object.keys(fields).filter((name) => saved?.[name]).map((name) => fields[name]);
+  if (!labels.length) {
+    if (rematch) proceed();
+    return;
+  }
+  const prompt = $('manual-edits');
+  if (prompt.open) return;
+  $('manual-heading').textContent = rematch ? tr('重新匹配时保留手动资料？') : tr('恢复 TMDB 资料？');
+  $('manual-fields').replaceChildren(
+    el('span', 'small-note', tr('使用 TMDB 资料将替换以下手动字段')),
+    el('div', '', labels.join(' · ')),
+  );
+  prompt.querySelector('[value="cancel"]').hidden = !rematch;
+  prompt.returnValue = '';
+  prompt.onclose = () => {
+    if (editorSession !== session) return;
+    if (prompt.returnValue === 'replace') proceed(saved);
+    else if (rematch && prompt.returnValue === 'keep') proceed();
+  };
+  prompt.showModal();
+}
 function guardEdits(proceed) {
   if (editorSession?.pending) return;
   if (!editorSession?.dirty()) return proceed();
@@ -72,6 +98,10 @@ function showEditor(f, dialog) {
     openDetail(current, { season: selectedSeason });
     $('overlay').querySelector('.detail-edit').focus({ preventScroll: true });
   }
+  const restore = textButton(tr('恢复 TMDB 资料'), () => guardEdits(() =>
+    confirmManualEdits(f.mediaKey, false, (replaceManual) =>
+      session.submit('reset-local-meta', { replaceManual }))));
+  restore.disabled = !manualMeta[f.mediaKey];
   actions.append(
     textButton(
       tr('保存'),
@@ -82,8 +112,8 @@ function showEditor(f, dialog) {
       },
       '',
     ),
-    textButton(tr('取消'), cancel),
-    textButton(tr('恢复 TMDB 资料'), () => guardEdits(() => session.submit('reset-local-meta'))),
+    textButton(tr('取消'), () => guardEdits(cancel)),
+    restore,
   );
   box.append(form, error, actions, el('h3', '', tr('重新匹配 TMDB 影片')));
   const search = el('div', 'row'),
@@ -92,17 +122,24 @@ function showEditor(f, dialog) {
     note = el('p', 'small-note', tr('匹配结果会显示在这里。'));
   q.placeholder = tr('搜索 TMDB 片名');
   q.value = pretty(f);
+  function invalidateSearch() {
+    matching = null;
+    results.replaceChildren();
+    note.textContent = tr('匹配结果会显示在这里。');
+  }
+  q.oninput = invalidateSearch;
   function submit() {
+    invalidateSearch();
     const query = q.value.trim();
     if (!hasKey) {
       note.textContent = tr('请在媒体库设置中填写 TMDB 密钥后再搜索。');
       return;
     }
     if (!query) return;
-    matching = { path, query, results, note };
+    const request = ++searchSequence;
+    matching = { path, query, request, input: q, results, note, mediaKey: f.mediaKey };
     note.textContent = tr('正在搜索 TMDB…');
-    results.replaceChildren();
-    send('search-candidates', { path, query });
+    send('search-candidates', { path, query, request });
   }
   q.onkeydown = (e) => {
     if (e.key === 'Enter' && !e.isComposing) submit();
@@ -120,9 +157,12 @@ function showEditor(f, dialog) {
   box.append(note, results);
   reveal();
 }
-function showCandidates({ path, query, results, error }) {
-  if (path !== openedPath || path !== matching?.path || query !== matching.query) return;
-  const { note, results: container } = matching;
+function showCandidates({ path, query, request, results, error }) {
+  const search = matching;
+  const current = () => search && search === matching && path === openedPath && path === search.path &&
+    request === search.request && query === search.query && query === search.input.value.trim();
+  if (!current()) return;
+  const { note, results: container } = search;
   note.textContent =
     error ||
     (results.length
@@ -148,10 +188,11 @@ function showCandidates({ path, query, results, error }) {
       copy,
       textButton(
         tr('选择这部'),
-        () => guardEdits(() => {
+        () => current() && guardEdits(() => confirmManualEdits(search.mediaKey, true, (replaceManual) => {
+          if (!current()) return;
           note.textContent = tr('正在保存匹配结果…');
-          editorSession.submit('apply-candidate', { id: m.id });
-        }),
+          editorSession.submit('apply-candidate', { id: m.id, replaceManual });
+        })),
         'secondary sm',
       ),
     );
