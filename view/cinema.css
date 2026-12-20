@@ -242,7 +242,7 @@ body:has(dialog[open]) {
   width: 24px;
   height: 24px;
   top: 9px;
-  right: 9px;
+  left: 9px;
   color: white;
   background: #16181cbd;
   font-size: 11px;
@@ -251,14 +251,19 @@ body:has(dialog[open]) {
   opacity: 1;
   pointer-events: auto;
 }
-#iina-cinema .cin .frame > svg {
+#iina-cinema .cin .frame > .saved-heart {
   position: absolute;
   top: 10px;
-  left: 10px;
+  right: 10px;
+  pointer-events: none;
   width: 18px;
   height: 18px;
   color: white;
   filter: drop-shadow(0 1px 6px #0008);
+}
+#iina-cinema .cin .frame:has(.saved-heart) .poster-badge.watched {
+  top: auto;
+  bottom: var(--poster-inset);
 }
 #iina-cinema .cin .like-btn[aria-pressed='true'],
 .like-btn[aria-pressed='true'] {
@@ -282,6 +287,7 @@ body:has(dialog[open]) {
   font-size: 13px;
 }
 #iina-cinema .cin .filter-btn,
+#iina-cinema .cin .filter-chip,
 #iina-cinema .cin #clear-filters {
   border: 0;
   padding: 8px 14px;
@@ -289,6 +295,26 @@ body:has(dialog[open]) {
   font-size: 13px;
   background: #ffffff10;
   color: #eee;
+}
+#active-filters {
+  margin-bottom: 20px;
+}
+#iina-cinema .cin .filter-chip {
+  max-width: 100%;
+  flex-direction: row-reverse;
+  padding: 7px 11px 7px 14px;
+}
+#active-filters .filter-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#iina-cinema .cin .filter-chip:hover {
+  background: #ffffff21;
+}
+#iina-cinema .cin .filter-clear {
+  color: var(--accent);
+  font-size: 13px;
+  padding: 7px;
 }
 #iina-cinema .cin .empty button {
   margin-top: 20px;
@@ -513,15 +539,8 @@ body:has(dialog[open]) {
   #iina-cinema .cin .hero {
     padding-bottom: 42px;
   }
-  #iina-cinema .cin .rail {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  #iina-cinema .cin .rail .pick,
-  #rail-head .sec:nth-child(2) {
-    display: none;
-  }
-  #iina-cinema .cin #rail-head .sec:first-child {
-    grid-column: 1/-1 !important;
+  #iina-cinema .cin #continue-section {
+    --columns: 2;
   }
   #iina-cinema .cin .story {
     max-width: 54cqw;
@@ -609,17 +628,6 @@ body:has(dialog[open]) {
 }
 #iina-cinema .cin .wall-head .counter {
   white-space: nowrap;
-}
-@container (max-width:760px) {
-  #iina-cinema .cin .solo #rail-head .sec:first-child {
-    grid-column: span 1 !important;
-  }
-  #iina-cinema .cin .solo #rail-head .sec:nth-child(2) {
-    display: flex;
-  }
-  #iina-cinema .cin .solo .rail .pick:nth-child(2) {
-    display: flex;
-  }
 }
 
 /* Keep controls in the side margins. A generous click target surrounds

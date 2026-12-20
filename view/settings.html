@@ -22,6 +22,10 @@
       <div class="row">
         <button id="add">＋ 添加文件夹</button><button id="refresh" class="secondary">↻ 刷新片库</button>
       </div>
+      <div id="refresh-feedback" hidden>
+        <div id="refresh-message" role="status"></div>
+        <progress id="refresh-meter" aria-labelledby="refresh-message" hidden></progress>
+      </div>
       <div class="excluded-area">
         <div class="row">
           <h3>排除文件夹</h3>
@@ -32,6 +36,36 @@
         </p>
         <div id="excluded-list"></div>
         <button id="exclude-folder" class="secondary">＋ 排除文件夹</button>
+      </div>
+    </section>
+    <section class="settings-card">
+      <h3>海报与影视资料</h3>
+      <p>按片名和年份向 TMDB 查询，视频留在本机。密钥保存在这台 Mac 的插件数据目录中。</p>
+      <div class="row settings-key">
+        <input
+          type="password"
+          id="token"
+          autocomplete="off"
+          spellcheck="false"
+          aria-label="TMDB API 密钥"
+          placeholder="TMDB API 密钥"
+        />
+        <button class="sm" id="save-token">保存</button><button class="secondary sm" id="erase-token">移除</button>
+      </div>
+      <p id="key-state" class="settings-state" role="status"></p>
+      <div class="row settings-actions">
+        <button id="enrich" class="secondary sm">✦ 补全资料和海报</button
+        ><a href="https://www.themoviedb.org/settings/api">申请免费密钥 ↗</a>
+      </div>
+    </section>
+    <section class="settings-card">
+      <h3>分类管理</h3>
+      <p>新建分类会显示在顶部导航栏。打开影片详情，选择“编辑资料”即可调整所属分类。</p>
+      <div class="row settings-collections">
+        <select id="manage-category" aria-label="选择分类"></select
+        ><button class="secondary sm" id="rename">重命名</button>
+        <button class="secondary sm" id="new-category">新建</button>
+        <button class="secondary sm" id="delete-category">删除</button>
       </div>
     </section>
     <section class="settings-card whole">
@@ -83,7 +117,7 @@
         </select>
       </div>
       <p>
-        使用下方的 TMDB
+        使用片库的 TMDB
         密钥，优先读取本机片库和分集资料。需要联网时会按片名、年份或影片编号查询。库外视频只在打开时识别，不会自动加入片库。
       </p>
     </section>

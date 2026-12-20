@@ -1,5 +1,26 @@
+let editorSession = null;
+function guardEdits(proceed) {
+  if (editorSession?.pending) return;
+  if (!editorSession?.dirty()) return proceed();
+  const prompt = $('discard-edits');
+  if (prompt.open) return;
+  prompt.returnValue = '';
+  prompt.onclose = () => {
+    if (prompt.returnValue === 'discard') proceed();
+  };
+  prompt.showModal();
+}
+function editChanges(fields, original) {
+  const changes = {};
+  for (const [key, field] of Object.entries(fields)) {
+    if (field.value !== original[key]) changes[key] = field.value;
+  }
+  return changes;
+}
 function showEditor(f, dialog) {
   const box = dialog.querySelector('.edit-area');
+  const reveal = () => box.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  if (!box.hidden) return reveal();
   box.hidden = false;
   box.replaceChildren();
   const m = effective(f),
@@ -20,31 +41,51 @@ function showEditor(f, dialog) {
   const category = field('所属分类', '', 'select', 'edit-category');
   for (const c of categories) category.append(new Option(categoryName(c), c.id));
   category.value = f.category;
-  category.onchange = () =>
-    send('item-category', { paths: groupFor(f).map((x) => x.path), category: category.value });
   const name = field('显示片名', pretty(f)),
     year = field('年份', releaseYear(f)),
     description = field('自定义简介', m.overview, 'textarea', 'whole');
   year.maxLength = 4;
   year.pattern = '[0-9]{4}';
-  const actions = el('div', 'row');
+  const fields = { category, title: name, year, overview: description };
+  const original = Object.fromEntries(Object.entries(fields).map(([key, input]) => [key, input.value]));
+  const changes = () => editChanges(fields, original);
+  const actions = el('div', 'row'), error = el('p', 'notice');
+  error.setAttribute('role', 'alert');
+  const session = {
+    dirty: () => Object.keys(changes()).length > 0,
+    pending: false,
+    setPending(value, message = '') {
+      session.pending = value;
+      box.inert = value;
+      error.textContent = message;
+    },
+    submit(event, data) {
+      if (session.pending) return;
+      session.setPending(true);
+      send(event, { path, mediaKey: f.mediaKey, ...data });
+    },
+  };
+  editorSession = session;
+  function cancel() {
+    const current = items.find((item) => item.path === path);
+    if (!current) return dismissDetail();
+    openDetail(current, { season: selectedSeason });
+    $('overlay').querySelector('.detail-edit').focus({ preventScroll: true });
+  }
   actions.append(
     textButton(
       tr('保存'),
       () => {
-        if (year.reportValidity())
-          send('save-local-meta', {
-            path,
-            title: name.value,
-            year: year.value,
-            overview: description.value,
-          });
+        if (!year.reportValidity()) return;
+        if (!session.dirty()) return cancel();
+        session.submit('save-local-meta', changes());
       },
       '',
     ),
-    textButton(tr('恢复 TMDB 资料'), () => send('reset-local-meta', { path })),
+    textButton(tr('取消'), cancel),
+    textButton(tr('恢复 TMDB 资料'), () => guardEdits(() => session.submit('reset-local-meta'))),
   );
-  box.append(form, actions, el('h3', '', tr('重新匹配 TMDB 影片')));
+  box.append(form, error, actions, el('h3', '', tr('重新匹配 TMDB 影片')));
   const search = el('div', 'row'),
     q = el('input'),
     results = el('div', 'candidates'),
@@ -68,19 +109,16 @@ function showEditor(f, dialog) {
   };
   search.append(q, textButton(tr('搜索'), submit));
   box.append(search);
-  if (f.parentTitle && f.parentTitle !== q.value)
-    box.append(
-      textButton(
-        tr('↳ 用文件夹名搜索　') + f.parentTitle,
-        () => {
-          q.value = f.parentTitle;
-          submit();
-        },
-        'secondary sm',
-      ),
-    );
+  if (f.parentTitle && f.parentTitle !== q.value) {
+    const folder = textButton(tr('↳ 用文件夹名搜索　') + f.parentTitle, () => {
+      q.value = f.parentTitle;
+      submit();
+    }, 'secondary sm folder-search');
+    folder.title = folder.textContent;
+    box.append(folder);
+  }
   box.append(note, results);
-  box.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  reveal();
 }
 function showCandidates({ path, query, results, error }) {
   if (path !== openedPath || path !== matching?.path || query !== matching.query) return;
@@ -110,11 +148,10 @@ function showCandidates({ path, query, results, error }) {
       copy,
       textButton(
         tr('选择这部'),
-        () => {
+        () => guardEdits(() => {
           note.textContent = tr('正在保存匹配结果…');
-          for (const b of container.querySelectorAll('button')) b.disabled = true;
-          send('apply-candidate', { path, id: m.id });
-        },
+          editorSession.submit('apply-candidate', { id: m.id });
+        }),
         'secondary sm',
       ),
     );

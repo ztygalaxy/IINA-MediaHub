@@ -276,7 +276,7 @@ function stillStrip(container, scenes, movie = false) {
   }
   requestAnimationFrame(edges);
 }
-function prepareSeason(container, episodes, byNumber, key) {
+function prepareSeason(container, episodes, byNumber, key, done) {
   const row = seasonDetails[key],
     waiting = !!key && !row && selectedSeason !== 'unknown';
   const seen = new Set(),
@@ -293,7 +293,6 @@ function prepareSeason(container, episodes, byNumber, key) {
   const switched = !!old && (old.switched || old.season !== selectedSeason);
   container._season = { season: selectedSeason, row, waiting, episodes, scenes, choice, switched };
   const count = container.querySelector('.season-header .small-note');
-  const done = episodes.filter((ep) => watch[ep.path]?.completed).length;
   count.textContent = done ? done + ' / ' + episodes.length + ' ' + tr('已看') : episodesLabel(episodes.length);
   if (scenes.length > 1) stillStrip(container, scenes);
   updateSeasonHeader(container);
@@ -306,6 +305,7 @@ function episodeThumbnail(ep, n, waiting) {
     'episode-thumb',
   );
   if (!waiting) artwork(tile, ep, 'episode', true);
+  tile.disabled = !!ep.icloud;
   tile.append(el('span', 'episode-num', label), icon('play', true));
   return tile;
 }

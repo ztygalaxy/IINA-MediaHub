@@ -14,29 +14,61 @@ function updateCategory(action, { id, name, category, paths }) {
   save();
   return ['delete', 'assign'].includes(action) ? scan() : send();
 }
-function editTitle({ path, title, year, overview }, reset = false) {
+// Switching between movies and series can change the keys used by the scanner.
+// Calculate them before saving, without changing the live index.
+function planCategory(f, category) {
+  const group = f.kind === 'series'
+    ? items.filter((x) => x.kind === 'series' && x.mediaKey === f.mediaKey && !skipPath(x.path))
+    : [f];
+  const assignments = { ...overrides }, files = [], seen = new Set();
+  for (const item of group) {
+    assignments[item.path] = category;
+    addFile(item.path, item.root, seen, files, assignments);
+  }
+  groupNumberedSeries(files, assignments);
+  return { assignments, keys: new Set(files.map((item) => item.mediaKey)) };
+}
+function editTitle({ path, mediaKey, category, title, year, overview }, reset = false) {
   const f = indexed(path);
-  if (!f) return;
-  const k = f.mediaKey;
-  const change = {};
-  if (!reset) {
+  const reject = (error) => post('local-saved', { path, error: tr(error) });
+  const moving = !reset && category !== undefined && category !== f?.category;
+  if (!f || (mediaKey !== undefined && mediaKey !== f.mediaKey) ||
+      (moving && !categories.some((c) => c.id === category)))
+    return reject('无法保存修改，请检查影片和分类是否仍在片库中。');
+  const plan = moving ? planCategory(f, category) : null;
+  const next = { ...manualMeta };
+  const edited = reset || [title, year, overview].some((value) => value !== undefined);
+  if (reset) delete next[f.mediaKey];
+  else if (edited) {
+    if (typeof year === 'string' && year.trim() && !/^\d{4}$/.test(year.trim()))
+      return reject('年份应为四位数字。');
+    const patch = {};
     for (const [name, value, max] of [
       ['title', title, 250],
       ['year', year, 4],
       ['overview', overview, 12000],
     ]) {
-      if (typeof value === 'string' && value.trim()) change[name] = value.trim().slice(0, max);
+      if (typeof value !== 'string') continue;
+      patch[name] = value.trim().slice(0, max);
     }
-    if (change.year && !/^\d{4}$/.test(change.year)) return;
+    for (const key of plan?.keys || [f.mediaKey]) {
+      const change = { ...manualMeta[f.mediaKey], ...manualMeta[key], ...patch };
+      for (const field of Object.keys(patch)) if (!patch[field]) delete change[field];
+      if (Object.keys(change).length) next[key] = change;
+      else delete next[key];
+    }
   }
-  const next = { ...manualMeta };
-  if (Object.keys(change).length) next[k] = change;
-  else delete next[k];
-  if (writeJSON(storagePaths.edits, next)) {
-    manualMeta = next;
-    post('local-saved', { path });
-    notifyPlayers();
+  const failure = '未能保存修改，请检查本机存储后重试。';
+  if (edited && !writeJSON(storagePaths.edits, next)) return reject(failure);
+  if (moving && !save(plan.assignments)) {
+    if (edited) saveManual();
+    return reject(failure);
   }
+  manualMeta = next;
+  if (moving) overrides = plan.assignments;
+  post('local-saved', { path });
+  if (moving) return scan().then(() => notifyPlayers());
+  notifyPlayers();
   send();
 }
 function setKey({ key }) {

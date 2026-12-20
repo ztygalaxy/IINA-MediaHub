@@ -8,6 +8,7 @@ async function reveal({ path }) {
   }
 }
 function startHub() {
+  registerController();
   initializeLibrary();
   win.setFrame(1280, 800);
   requestHiddenTitleBar();
@@ -21,10 +22,7 @@ function startHub() {
     ready: libraryReady,
     'language-mode': changeLanguage,
     season: getSeason,
-    scan: async () => {
-      await scan();
-      await enrich(true);
-    },
+    scan: refreshLibrary,
     enrich: () => enrich(true),
     add: async () => addPath(await iina.utils.chooseFile(tr('选择影片文件夹'), { chooseDir: true })),
     'add-path': addPath,

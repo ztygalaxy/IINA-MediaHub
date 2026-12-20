@@ -131,8 +131,8 @@ function initializeLibrary() {
   if (typeof credential.apiKey === 'string') tmdbKey = credential.apiKey;
   loadLocalizedStores();
 }
-function save() {
-  return writeJSON(storagePaths.library, { categories, roots, overrides });
+function save(assignments = overrides) {
+  return writeJSON(storagePaths.library, { categories, roots, overrides: assignments });
 }
 function saveSeasons() {
   return writeJSON(SEASON_STORE, seasonMeta);

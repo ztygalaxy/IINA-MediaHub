@@ -100,8 +100,7 @@ async function refreshLocale() {
       if (epoch !== languageEpoch) return;
       const k = queue[n];
       if (!items.some((x) => x.mediaKey === k && !skipPath(x.path))) continue;
-      metaProgress = tr('正在更新资料 ') + (n + 1) + '/' + queue.length;
-      sendProgress();
+      reportMetadataStep(n + 1, queue.length);
       try {
         await localizeRecord(k, meta[k]);
       } catch (e) {

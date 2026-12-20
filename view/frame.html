@@ -1,3 +1,7 @@
+<dialog id="play-error" aria-labelledby="play-error-text">
+  <p id="play-error-text"></p>
+  <form method="dialog"><button class="sm">关闭</button></form>
+</dialog>
 <div id="iina-cinema">
   <div class="cin">
     <div class="shell">
@@ -16,7 +20,17 @@
         <div id="progress" class="statusline"></div>
       </div>
       <section id="continue-section" class="shelf" hidden>
-        <div id="rail-head" class="rail"></div>
+        <div id="rail-head">
+          <div class="wall-head">
+            <h2 class="sec">继续观看</h2>
+            <div class="spacer"><span id="rail-count" class="counter"></span></div>
+            <div id="rail-controls" hidden>
+              <button aria-label="向左浏览继续观看" title="向左浏览继续观看"></button>
+              <button aria-label="向右浏览继续观看" title="向右浏览继续观看"></button>
+            </div>
+          </div>
+          <h2 class="sec" id="picks-heading" hidden></h2>
+        </div>
         <div id="continue-list" class="rail"></div>
       </section>
       <section class="shelf" id="collection">
@@ -26,8 +40,9 @@
           <div id="filter-action"></div>
         </div>
         <div id="tools" class="tools" hidden><!-- filters --></div>
+        <div id="active-filters" class="row" hidden></div>
         <div id="grid" class="wall"></div>
-        <div id="empty" class="empty" hidden></div>
+        <div id="empty" class="empty" aria-live="polite" hidden></div>
       </section>
     </div>
   </div>
@@ -35,3 +50,12 @@
 
 <!-- settings -->
 <div id="overlay" class="overlay" hidden></div>
+<dialog id="discard-edits" aria-labelledby="discard-heading">
+  <form method="dialog">
+    <h3 id="discard-heading">放弃未保存的修改？</h3>
+    <div class="row">
+      <button value="keep" autofocus>继续编辑</button>
+      <button class="secondary" value="discard">放弃修改</button>
+    </div>
+  </form>
+</dialog>

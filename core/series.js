@@ -100,10 +100,10 @@ function parseSeries(raw, path, root, parent) {
 
 // Infer a bare episode number only from a run of siblings, never an isolated sequel.
 // Work on the scan's in-memory list. No additional directory traversals or requests.
-function groupNumberedSeries(files) {
+function groupNumberedSeries(files, assignments = overrides) {
   const groups = new Map();
   for (const f of files) {
-    if (overrides[f.path] === 'films' || manualMeta[f.mediaKey] || f.episodeNumber != null) continue;
+    if (assignments[f.path] === 'films' || manualMeta[f.mediaKey] || f.episodeNumber != null) continue;
     const dir = f.path.slice(0, f.path.lastIndexOf('/'));
     const parts = dir.split('/').filter(Boolean);
     if (parts.some((x) => /^(?:电影|影片|电影区|电影合集|films?|movies?|cinema)$/i.test(x))) continue;
@@ -171,7 +171,7 @@ function groupNumberedSeries(files) {
       // Leave isolated numbers (often years, disc numbers or an unrelated sequel) alone.
       if (!g.nums.has(n - 1) && !g.nums.has(n + 1)) continue;
       f.kind = 'series';
-      if (!overrides[f.path]) f.category = 'series';
+      if (!assignments[f.path]) f.category = 'series';
       f.title = g.title;
       f.year = g.year;
       f.alternate = g.alternate;

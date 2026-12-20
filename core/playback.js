@@ -51,18 +51,48 @@ function updateWatch(sample) {
   sendWatch();
   if (capture && allowFrames && previewKey(f)) frameFor(f, previewKey(f))?.catch(() => {});
 }
+// A hot update can leave the old standalone window alive. IINA 1.5.2 traps
+// inside createPlayerInstance if that window's controller is no longer registered.
+const controllerFile = '@tmp/mediahub-active-controller';
+const controllerId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+function registerController() {
+  try {
+    iina.file.write(controllerFile, controllerId);
+  } catch (_) {
+    // Keep the library browsable. Playback requires a verified controller.
+  }
+}
+function isCurrentController() {
+  try {
+    return iina.file.exists(controllerFile) && iina.file.read(controllerFile, {}) === controllerId;
+  } catch (_) {
+    return false;
+  }
+}
 function playMedia({ path, restart }) {
   const f = indexed(path);
-  if (!f) return;
+  if (!f) return false;
+  if (!isCurrentController()) {
+    post('play-error', tr('此媒体库窗口已失效。请关闭窗口，按 ⌥⌘L 重新打开媒体库。若仍无法播放，请重启 IINA。'));
+    return false;
+  }
   if (f.icloud) {
-    fail(tr('请先在访达中下载再播放'));
-    sendProgress();
-    return;
+    post('play-error', tr('请先在访达中下载再播放'));
+    return false;
+  }
+  if (unavailableRoots.has(f.root) && !iina.file.exists(path)) {
+    post('play-error', tr('无法打开影片，请检查文件位置和访问权限后重试。'));
+    return false;
   }
   const w = watchState[path];
   const resume = !restart && resumable(w);
   const offset = resume ? Math.max(0, Math.round(w.position) - 3) : 0;
-  iina.global.createPlayerInstance({ url: path, enablePlugins: true, label: 'hub:' + offset });
+  try {
+    const result = iina.global.createPlayerInstance({ url: path, enablePlugins: true, label: 'hub:' + offset });
+    if (result !== false) return true;
+  } catch (_) {}
+  post('play-error', tr('无法打开影片，请检查文件位置和访问权限后重试。'));
+  return false;
 }
 function nextCard(path) {
   const f = indexed(path);
@@ -98,6 +128,7 @@ function respondNext(data, sender) {
 function watchAction({ path, action, season, number }) {
   const file = indexed(path);
   if (!file) return;
+  if (action === 'restart' && (season !== undefined || !playMedia({ path, restart: true }))) return;
   if (action === 'dismiss') {
     if (!watchState[path]) return;
     watchState[path].dismissed = true;
@@ -133,5 +164,4 @@ function watchAction({ path, action, season, number }) {
   }
   saveWatch();
   sendWatch();
-  if (action === 'restart') playMedia({ path, restart: true });
 }

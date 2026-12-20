@@ -8,6 +8,15 @@ function renderLaunch(value) {
     (value.on ? tr('已开启，启动时只显示媒体库。') : tr('已关闭，使用 IINA 原有的启动设置。'));
 }
 function applyProgress(data) {
+  if (data.refreshing && !refreshBase) refreshBase = new Set(groups.keys());
+  if (!data.refreshing && refreshBase) {
+    const added = [...groups.keys()].filter((key) => !refreshBase.has(key)).length;
+    refreshResult = { total: groups.size, added };
+    refreshBase = null;
+  }
+  if (data.busy || data.loadingMeta) refreshResult = null;
+  unavailable = data.unavailable || 0;
+  metaStep = data.metaStep;
   errors = data.errors || [];
   busy = !!data.busy;
   loadingMeta = !!data.loadingMeta;
@@ -27,6 +36,7 @@ function updatePrefs(data) {
 }
 function applyLibrary(data) {
   const before = items.find((f) => f.path === openedPath);
+  const oldGroup = before && groupFor(before);
   const previous = before && meta[before.mediaKey]?.id;
   const previousWatch = watch;
   ({
@@ -49,9 +59,14 @@ function applyLibrary(data) {
   render();
   if (openedPath) {
     const f = items.find((x) => x.path === openedPath);
-    if (!f) closeDetail();
+    // A background refresh must not replace the form while the user is typing.
+    if (editorSession) {
+      if (f) refreshDetailWatch(previousWatch);
+    } else if (!f) dismissDetail();
     else if (
       refreshDetailOnNextLibrary ||
+      (oldGroup && (oldGroup.length !== groupFor(f).length ||
+        oldGroup.some((ep, i) => ep.path !== groupFor(f)[i].path))) ||
       previous !== meta[f.mediaKey]?.id ||
       before?.mediaKey !== f.mediaKey
     )
@@ -62,7 +77,10 @@ function applyLibrary(data) {
 }
 function bindSettings() {
   $('add').onclick = () => send('add');
-  $('refresh').onclick = () => send('scan');
+  $('refresh').onclick = () => {
+    $('refresh').disabled = true;
+    send('scan');
+  };
   $('enrich').onclick = () => send('enrich');
   $('language-mode').onchange = (e) => send('language-mode', { mode: e.target.value });
   $('launch-only').onchange = ({ target }) => {
@@ -123,7 +141,10 @@ function bindNavigation() {
     if (e.target === $('overlay')) closeDetail();
   };
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && openedPath && !$('settings-window').open) closeDetail();
+    if (e.key === 'Escape' && openedPath && !$('settings-window').open && !$('discard-edits').open && !$('play-error').open) {
+      e.preventDefault();
+      closeDetail();
+    }
   });
   $('search').oninput = () => {
     clearTimeout(searchTimer);
@@ -139,18 +160,19 @@ function bindNavigation() {
   };
   $('clear-filters').onclick = () => {
     $('sort').value = sortOrder = 'featured';
-    decadeFilter = 'all';
-    $('search').value = '';
-    render();
+    clearFilters();
   };
 }
 function connectHost() {
-  const refreshSelected = (d) => {
+  const refreshSelected = (d, association = false) => {
     if (d.path !== openedPath) return;
-    if (d.error && matching) {
-      matching.note.textContent = d.error;
-      for (const b of matching.results.querySelectorAll('button')) b.disabled = false;
-    } else refreshDetailOnNextLibrary = true;
+    if (d.error) {
+      editorSession?.setPending(false, association ? '' : d.error);
+      if (association && matching) matching.note.textContent = d.error;
+      return;
+    }
+    editorSession = null;
+    refreshDetailOnNextLibrary = true;
   };
   const events = {
     library: applyLibrary,
@@ -165,10 +187,14 @@ function connectHost() {
     season: showSeason,
     'season-artwork': (d) => seasonResponse(d, true),
     progress: applyProgress,
+    'play-error': (message) => {
+      $('play-error-text').textContent = message;
+      $('play-error').showModal();
+    },
     launch: renderLaunch,
     'poster-ready': (d) => posterReady(d.key),
     candidates: showCandidates,
-    association: refreshSelected,
+    association: (d) => refreshSelected(d, true),
     'local-saved': refreshSelected,
     'cache-pruned': () => {
       artCache.clear();

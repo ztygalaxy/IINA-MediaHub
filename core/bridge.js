@@ -13,8 +13,15 @@ function visibleWatch() {
 function sendWatch() {
   post('watch', { watch: visibleWatch() });
 }
+let metaStep;
+function reportMetadataStep(current, total) {
+  metaStep = { current, total };
+  metaProgress = tr('正在更新资料 ') + current + '/' + total;
+  sendProgress();
+}
 function progressInfo() {
-  return { errors, busy, loadingMeta, metaProgress };
+  return { errors, busy, refreshing, loadingMeta, metaProgress,
+    metaStep: loadingMeta ? metaStep : null, unavailable: unavailableRoots.size };
 }
 function sendProgress() {
   post('progress', progressInfo());

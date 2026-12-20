@@ -116,7 +116,7 @@ function mediaKey(file) {
   if (!show) return 'movie:file:' + hash(source);
   return 'tv:folder:' + hash(source.substring(0, source.lastIndexOf('/')));
 }
-function addFile(source, root, seen, output) {
+function addFile(source, root, seen, output, assignments = overrides) {
   const path = norm(source);
   if (!path.startsWith('/') || seen.has(path) || skipPath(path)) return false;
   const icloud = /\.icloud$/i.test(path),
@@ -124,7 +124,7 @@ function addFile(source, root, seen, output) {
   const leaf = path.split('/').pop();
   if (!VIDEO.test(label) || (!icloud && leaf.startsWith('.'))) return false;
   const detected = guessCategory(label, root),
-    category = overrides[path] || detected;
+    category = assignments[path] || detected;
   const kind = ['films', 'series'].includes(category) ? category : detected;
   const file = {
     path,
@@ -141,9 +141,23 @@ function addFile(source, root, seen, output) {
   return true;
 }
 let scanning = null,
-  scanAgain = false;
+  scanAgain = false,
+  refreshing = false,
+  unavailableRoots = new Set();
+async function refreshLibrary() {
+  if (refreshing || loadingMeta) return;
+  refreshing = true;
+  try {
+    await scan();
+    await enrich(true);
+  } finally {
+    refreshing = false;
+    sendProgress();
+  }
+}
 async function rebuildIndex() {
   const result = [],
+    incomplete = new Set(),
     seen = new Set();
   errors = storeErrors.slice();
   report.length = 0;
@@ -154,7 +168,10 @@ async function rebuildIndex() {
     try {
       const list = await scanDirectory(root);
       if (scanAgain) return;
-      if (list.status !== 0) fail(tr('无法访问　') + root);
+      if (list.status !== 0) {
+        incomplete.add(root);
+        fail(tr('无法访问　') + root);
+      }
       const paths = String(list.stdout || '')
         .split('\0')
         .filter(Boolean);
@@ -162,15 +179,23 @@ async function rebuildIndex() {
       for (const file of paths.slice(0, 25000)) addFile(file, root, seen, result);
       log(root + ' · ' + paths.length + tr(' 个文件'));
     } catch (error) {
+      incomplete.add(root);
       fail(tr('扫描失败　') + redact(error));
     }
   }
   if (scanAgain) return;
+  // A partial find result cannot tell us which files have been removed.
+  // Reapply current exclusions and assignments to the last known paths.
+  if (incomplete.size) {
+    for (const file of items)
+      if (incomplete.has(file.root)) addFile(file.path, file.root, seen, result);
+  }
   groupNumberedSeries(result);
   const compare = new Intl.Collator(uiLocale).compare;
   items = result
     .filter((f) => !skipPath(f.path))
     .sort((a, b) => compare(a.title, b.title) || compare(a.name, b.name));
+  unavailableRoots = incomplete;
   if (!items.length && roots.length && !excluded.length && !errors.length)
     fail(tr('未找到视频，请检查文件格式和 macOS 文件访问权限。'));
   checkMissingCache();
@@ -194,7 +219,7 @@ function scan() {
       scanning = null;
       busy = false;
       send();
-      refreshLocale().catch(() => {});
+      if (!refreshing) refreshLocale().catch(() => {});
     });
   return scanning;
 }

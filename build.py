@@ -14,7 +14,7 @@ CONFIG = json.loads((ROOT / 'Info.json').read_text())
 BUNDLE = CONFIG['identifier'] + '.iinaplugin'
 GLOBAL = ('storage language bridge folders series indexer tmdb matching translations '
           'metadata retention art stills gallery seasons external credits previews cards playback startup edits start')
-VIEW = 'language catalog art home scenes cast details editor window events'
+VIEW = 'language catalog art home scenes cast versions details editor window events'
 STYLES = 'base design cinema season drag credits detail-cast language'
 
 

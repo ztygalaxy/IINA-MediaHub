@@ -126,6 +126,74 @@ test('duplicate roots and excluded folders do not leak into playback, artwork or
   assert.equal(run('outsideFile("/Demo/Hidden/Film.mp4")'), null);
   assert.equal(run('imagePath("/../file.jpg")'), '');
 });
+test('a failed scan retains only affected roots and recovers on retry without reviving exclusions', async () => {
+  const { iina, handlers, run, events, players } = setup();
+  await handlers['add-path']({ path: '/Demo' });
+  const scan = iina.utils.exec;
+  iina.utils.exec = async (_, [root]) => root === '/Demo'
+    ? { status: 1, stdout: '/Demo/Series/Show.S01E03.mp4\0' }
+    : { status: 0, stdout: '/Other/Fresh.mp4\0' };
+  run("excluded = ['/Demo/Hidden']");
+  await handlers['add-path']({ path: '/Other' });
+  assert.equal(run('items.length'), 4);
+  assert(!run("items.some(f => f.path.includes('Hidden'))"));
+  assert.equal(events.at(-1)[1].unavailable, 1);
+  const path = run("items.find(f=>f.path.endsWith('01.mp4')).path");
+  await handlers.play({ path });
+  assert.equal(players.length, 0);
+  iina.utils.exec = async () => { throw Error('offline'); };
+  await handlers.remove({ path: '/Other' });
+  assert.equal(run('items.length'), 3);
+  assert(run("items.every(f=>f.root==='/Demo')"));
+  iina.utils.exec = scan;
+  await handlers.scan();
+  assert.equal(run('items.length'), 2);
+  assert.equal(events.at(-1)[1].unavailable, 0);
+  assert.equal(events.at(-1)[1].refreshing, false);
+  assert.equal(events.at(-1)[1].errors.length, 0);
+});
+
+test('manual refresh stays active from the file scan until metadata settles', async () => {
+  const { iina, handlers, events } = setup();
+  iina.utils.exec = async () => ({
+    status: 0, stdout: '/Demo/Arrival.2016.mkv\0/Demo/Friends.S01E01.mkv\0/Demo/Friends.S01E02.mkv\0',
+  });
+  await handlers['add-path']({ path: '/Demo' });
+  await handlers['set-key']({ key: 'mock' });
+  events.length = 0;
+  iina.http.get = async () => ({ statusCode: 200, data: { results: [] } });
+  await handlers.scan();
+  const steps = events.filter(([key]) => ['library', 'progress'].includes(key)).map(([, p]) => p);
+  assert(steps[0].busy);
+  assert(steps.slice(0, -1).every(p => p.refreshing));
+  assert.deepEqual(steps.filter(p => p.loadingMeta).map(p => p.metaStep),
+    [{ current: 1, total: 2 }, { current: 2, total: 2 }]);
+  assert(!steps.at(-1).refreshing && !steps.at(-1).loadingMeta);
+});
+
+test('a window left over after a hot update cannot call the native player or erase progress', async () => {
+  const old = setup();
+  await old.handlers['add-path']({ path: '/Demo' });
+  const path = old.run('items[0].path');
+  old.player['watch-progress']({ path, session: 'old', event: 'paused', position: 600, duration: 2700 });
+  const current = setup(old.storage);
+  await current.handlers.scan();
+  await old.handlers.play({ path });
+  await old.handlers['watch-action']({ path, action: 'restart' });
+  assert.equal(old.players.length, 0);
+  assert.equal(old.events.filter(([key]) => key === 'play-error').length, 2);
+  assert.equal(JSON.parse(old.storage['@data/progress.json'])[path].position, 600);
+  await current.handlers.play({ path });
+  assert.equal(current.players[0].label, 'hub:597');
+  current.iina.global.createPlayerInstance = () => false;
+  await current.handlers['watch-action']({ path, action: 'restart' });
+  assert.equal(current.events.at(-1)[0], 'play-error');
+  assert.equal(JSON.parse(current.storage['@data/progress.json'])[path].position, 600);
+  current.iina.file.read = () => { throw Error('unavailable'); };
+  await current.handlers.play({ path });
+  assert.equal(current.events.at(-1)[0], 'play-error');
+});
+
 test('session progress ignores stale close, accepts explicit backward seek and manual completion', async () => {
   const { run, handlers, player, players } = setup();
   await handlers['add-path']({ path: '/Demo' });
@@ -312,6 +380,120 @@ function libraryView(overrides = {}) {
   return run;
 }
 
+test('settings show real refresh status, count titles rather than files, and reject empty keys', () => {
+  const nodes = {};
+  const node = id => nodes[id] ??= {
+    value: '', classList: { toggle() {} }, setAttribute() {}, removeAttribute() {},
+  };
+  const run = libraryView({ document: { getElementById: node, addEventListener() {} } });
+  run("roots=['/Demo']; items=[{path:'a',kind:'films'}]; buildGroups(); syncKeyField()");
+  assert(node('save-token').disabled);
+  for (const [value, disabled] of [['   ',true], ['*****',true], ['sample',false], ['x'.repeat(513),true]]) {
+    node('token').value = value;
+    run('syncKeyField()');
+    assert.equal(node('save-token').disabled, disabled);
+  }
+  run('applyProgress({busy:true,refreshing:true})');
+  assert(node('refresh').disabled);
+  assert.match(node('refresh-message').textContent, /正在扫描/);
+  run("items.push(...['b','c'].map(path=>({path,kind:'series',mediaKey:'s'}))); buildGroups()");
+  run("applyProgress({refreshing:true,loadingMeta:true,metaProgress:'正在更新资料 1/4',metaStep:{current:1,total:4}})");
+  assert.equal(node('refresh-meter').value, 1);
+  assert.equal(node('refresh-meter').max, 4);
+  run('applyProgress({})');
+  assert.equal(node('refresh-message').textContent, '✓ 刷新完成 · 2 部影片，新增 1 部');
+  assert(node('refresh-meter').hidden);
+  run("uiLocale='en-US'; applyProgress({busy:true,refreshing:true});applyProgress({unavailable:1})");
+  assert.match(node('refresh-message').textContent, /unavailable/);
+  assert.equal(node('refresh').textContent, '↻ Retry');
+  assert(!node('refresh').disabled);
+});
+
+test('a filter miss is different from having no favorites or an empty custom category', () => {
+  const search = { value: 'Other' };
+  const run = libraryView({ document: { addEventListener() {}, getElementById: () => search } });
+  run(`roots = ['/Demo']; active = 'saved';
+    items = [{ path: '/Demo/Film.mp4', mediaKey: 'film', category: 'films', title: 'Film', year: '2020' }];
+    buildGroups()`);
+  assert.equal(run('emptyState().title'), '还没有收藏');
+  run('likes.add(items[0].path)');
+  assert.equal(run('visibleCards().length'), 0);
+  assert.equal(run('emptyState().clear'), true);
+  search.value = '';
+  run("decadeFilter = '2010'");
+  assert.equal(run('visibleCards().length'), 0);
+  assert.equal(run('emptyState().clear'), true);
+  run("decadeFilter = 'all'");
+  assert.equal(run('visibleCards().length'), 1);
+  run("active = 'collection-1'");
+  assert.equal(run('emptyState().title'), '这个分类还没有影片');
+  run("uiLocale = 'en-US'");
+  assert.equal(run('tr(emptyState().title)'), 'This category is empty');
+});
+
+test('the editor submits only changed fields and tracks reverting or clearing a field', () => {
+  const run = libraryView();
+  run(`const original = { category: 'films', title: 'Film', year: '2020' };
+    const fields = { category: { value: 'custom' }, title: { value: 'Film' }, year: { value: '' } }`);
+  assert.deepEqual(JSON.parse(run('JSON.stringify(editChanges(fields, original))')), { category: 'custom', year: '' });
+  assert.equal(run(`fields.category.value = 'films'; fields.year.value = '2020';
+    Object.keys(editChanges(fields, original)).length`), 0);
+});
+
+test('one save moves the whole show and keeps unedited metadata across reloads', async () => {
+  const { storage, handlers, run, events } = setup();
+  await handlers['add-path']({ path: '/Demo' });
+  await handlers['category-add']({ name: 'Shows' });
+  const category = run('categories.at(-1).id');
+  const { path, mediaKey } = run("items.find(f => f.kind === 'series')");
+  await handlers['save-local-meta']({ path, year: '2006', overview: 'Draft' });
+  await handlers['save-local-meta']({ path, mediaKey, category, title: 'Edited', overview: '' });
+  assert.deepEqual(events.filter(([k]) => k === 'local-saved').at(-1)[1], { path });
+  assert.deepEqual(JSON.parse(storage['@data/edits.json'])[mediaKey], { title: 'Edited', year: '2006' });
+  const restored = setup(storage);
+  await restored.handlers.scan({});
+  assert.equal(restored.run("items.filter(f => f.category === categories.at(-1).id).length"), 2);
+  assert.equal(restored.run("items.filter(f => f.kind === 'films' && f.category === 'films').length"), 1);
+  assert.equal(restored.run("manualMeta[items.find(f => f.kind === 'series').mediaKey].title"), 'Edited');
+});
+
+test('moving a movie to series uses the new key and category-only edits do not pin TMDB data', async () => {
+  const { handlers, run, storage } = setup();
+  await handlers['add-path']({ path: '/Demo' });
+  const { path, mediaKey } = run("items.find(f => f.kind === 'films')");
+  await handlers['category-add']({ name: 'Family' });
+  await handlers['save-local-meta']({ path, category: run('categories.at(-1).id') });
+  assert.equal(storage['@data/edits.json'], undefined);
+  await handlers['save-local-meta']({ path, mediaKey, category: 'series', title: 'Series' });
+  const next = run("items.find(f => f.path.endsWith('Film.mp4'))");
+  assert.notEqual(next.mediaKey, mediaKey);
+  assert.equal(JSON.parse(storage['@data/edits.json'])[next.mediaKey].title, 'Series');
+});
+
+test('invalid or unwritable combined saves leave category and manual metadata untouched', async () => {
+  const { storage, handlers, run, iina, events } = setup();
+  await handlers['add-path']({ path: '/Demo' });
+  const { path, mediaKey } = run("items.find(f => f.kind === 'films')");
+  await handlers['save-local-meta']({ path, title: 'Original' });
+  const write = iina.file.write;
+  const original = { ...storage };
+  for (const broken of ['year', 'category', '@data/edits.json', '@data/catalog.json']) {
+    iina.file.write = (name, value) => {
+      if (name === broken) throw Error('full');
+      write(name, value);
+    };
+    events.length = 0;
+    await handlers['save-local-meta']({
+      path, title: 'Updated', category: broken === 'category' ? 'gone' : 'series',
+      year: broken === 'year' ? '200' : '2001',
+    });
+    assert(events.find(([k]) => k === 'local-saved')[1].error);
+    assert.deepEqual(storage, original);
+    assert.equal(run('Object.keys(overrides).length'), 0);
+    assert.equal(JSON.parse(run('JSON.stringify(manualMeta)'))[mediaKey].title, 'Original');
+  }
+});
+
 function windowGestures({ reducedMotion = false } = {}) {
   const { handlers, iina } = setup();
   const frames = [], listeners = {};
@@ -463,6 +645,62 @@ test('window frame messages require a complete, positive size or coordinates onl
   assert.equal(frames.length, 0);
 });
 
+test('home fills only vacant columns with picks and keeps the continue count and order', () => {
+  const nodes = {
+    search: { value: '' }, 'continue-section': {}, 'rail-count': {}, 'picks-heading': {},
+    'rail-head': { style: { setProperty() {}, removeProperty() {} } },
+    'continue-list': { updateEdges() {}, replaceChildren(...cards) { this.cards = cards; } },
+  };
+  const run = libraryView({ document: { getElementById: id => nodes[id] ??= {}, addEventListener() {} } });
+  run(`renderHero = () => {};
+    tile = (f, wide, choice) => (choice ? '+' : '') + uid(f);
+    items = ['a', 'b', 'c', 'd', 'e', 'f'].map(key => ({
+      path: key, mediaKey: key, kind: 'series', title: key, episodeNumber: 1
+    }));
+    items.forEach((f, i) => meta[f.mediaKey] = {id: i + 1});
+    buildGroups();
+    const resume = n => {
+      watch = {};
+      items.slice(0, n).forEach((f, i) => watch[f.path] = {duration: 900, position: 100, updatedAt: i});
+      renderContinue();
+    };
+    railColumns = 4; resume(1)`);
+  const cards = () => nodes['continue-list'].cards;
+  const picks = nodes['picks-heading'];
+  assert.deepEqual(cards(), ['+a', 'b', 'c', 'd']);
+  assert.equal(nodes['rail-count'].textContent, '1 部');
+  assert.equal(picks.textContent, '剧集精选');
+  run('railColumns = 2; renderContinue()');
+  assert.deepEqual(cards(), ['+a', 'b']);
+  run('resume(2)');
+  assert(picks.hidden);
+  run('railColumns = 4; renderContinue()');
+  assert(!picks.hidden);
+  assert.deepEqual(cards(), ['+b', '+a', 'c', 'd']);
+  run('resume(4)');
+  assert(picks.hidden);
+  assert.deepEqual(cards(), ['+d', '+c', '+b', '+a']);
+  run('resume(6)');
+  assert(picks.hidden);
+  assert.equal(cards().length, 6);
+  run('resume(0)');
+  assert(nodes['continue-section'].hidden);
+});
+
+test('picks prefer series, skip dismissed shows and cloud placeholders, then use local movies', () => {
+  const run = libraryView();
+  run(`items = ['film','hidden','cloud','local'].map(key => ({
+      path:key, mediaKey:key, kind:key === 'film' ? 'films' : 'series', icloud:key === 'cloud'
+    }));
+    items.push({...items[1], path:'hidden-2'});
+    watch['hidden-2'] = {dismissed:true, position:100, duration:900};
+    buildGroups();
+    const picks = count => railPicks(items.slice(0,4), count, 4).map(uid).join(',')`);
+  assert.equal(run('picks(1)'), 'local,film');
+  assert.equal(run('picks(3)'), 'local');
+  assert.equal(run('picks(4)'), '');
+});
+
 test('movie posters use actual resume progress even outside Continue Watching', () => {
   const run = libraryView();
   run(`items = Array.from({length: 14}, (_, i) => ({ kind: 'films', path: '/m' + i }));
@@ -472,10 +710,11 @@ test('movie posters use actual resume progress even outside Continue Watching', 
   run('watch["/m0"] = {position: 44, duration: 1000, updatedAt: 1}');
   assert.equal(run('movie().status'), null);
   run(`items.forEach((f, i) => watch[f.path] = { position: 420, duration: 1000, updatedAt: i })`);
-  assert.equal(run('watching().length'), 12);
-  assert(!run('watching().some(({target}) => target === items[0])'));
+  assert.equal(run('watching().length'), 14);
+  assert(run('watching().at(-1).target === items[0]'));
   assert.equal(run('movie().status.percent'), 42);
   run('watch["/m0"].dismissed = true; uiLocale = "en-US"');
+  assert(!run('watching().some(({target}) => target === items[0])'));
   assert.equal(run('movie().action'), 'Resume');
   assert.equal(run('movie().target.path'), '/m0');
   assert.equal(run('movie().status.label'), 'Playback progress 42%');
@@ -521,6 +760,41 @@ test('episode totals distinguish seasons and unnumbered files but count alternat
   run('watch.f2 = watch.f3 = {completed: true, updatedAt: 5}');
   assert.equal(run('show().status.label'), '已看 3/4 集');
   assert.equal(run('watch.f4 = {completed: true, updatedAt: 6}; show().status.kind'), 'watched');
+});
+
+test('season and hero count each episode once and preserve individual version state', () => {
+  const run = libraryView();
+  run(`items = ['S01E01.4K.HEVC.mkv', 'S01E01.1080p.H.264.mkv', 'S01E02.mkv', 'S02E01.mp4']
+    .map(name => ({ path: '/Test/' + name, name, kind: 'series', mediaKey: 's', episode: name.slice(0,6) }));
+    buildGroups();
+    const choices = new Map();
+    const rows = () => seasonEntries(items, 1, choices);
+    watch[items[0].path] = {completed:true, updatedAt:5};
+    watch[items[1].path] = {duration:2500, position:580, updatedAt:4};`);
+  assert.equal(run('rows().length'), 2);
+  assert.equal(run('tvCount(items[0])'), '2 季 · 3 集');
+  assert(run('rows()[0].done && rows()[0].file === items[0]'));
+  assert.equal(run('versionInfo(items[0]).quality'), '4K');
+  assert.equal(run('versionInfo(items[1]).codec'), 'H.264');
+  assert.equal(run('versionInfo(items[2]).quality'), undefined);
+  run('choices.set(rows()[0].id,items[1].path)');
+  assert(run('rows()[0].done && rows()[0].file === items[1]'));
+  assert.equal(run('versionStatus(rows()[0].file,true)'), '此版本剩余 32 分钟');
+  assert.equal(run('earlierUnwatched(items, items[2], watch).length'), 0);
+  assert.equal(run('watch[items[1].path].position'), 580);
+  assert(run('watch[items[0].path].completed'));
+  assert(run('choices.clear(); items[0].icloud=true; rows()[0].file === items[1]'));
+});
+
+test('continue watching skips a completed alternate and otherwise resumes the right file', () => {
+  const run = libraryView();
+  run(`items = [1,2,2,3].map((n,i)=>({path:'p'+i, kind:'series', mediaKey:'a', episodeNumber:n}));
+    watch.p0 = {completed:true,updatedAt:5};
+    watch.p2 = {completed:true,updatedAt:4};`);
+  assert.equal(run('viewingChoice(items).target.path'), 'p3');
+  assert.equal(run('nextEpisode(items, items[0]).path'), 'p1');
+  run('watch.p2 = {position:600,duration:2500,updatedAt:4}');
+  assert.equal(run('viewingChoice(items).target.path'), 'p2');
 });
 
 test('dismiss hides one show across restarts without clearing resume, edits or favorites', async () => {

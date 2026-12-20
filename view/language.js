@@ -40,7 +40,7 @@ function syncKeyField() {
   input.placeholder = hasKey ? savedKeyMask : tr('TMDB API 密钥');
   input.classList.toggle('has-saved-key', hasKey);
   input.setAttribute('aria-describedby', 'key-state');
-  $('save-token').disabled = draft === savedKeyMask || (hasKey && !draft);
+  $('save-token').disabled = !draft || /^\*+$/.test(draft) || draft.length > 512;
   $('erase-token').disabled = !hasKey;
 }
 function setUILanguage(p) {

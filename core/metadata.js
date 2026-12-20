@@ -59,8 +59,7 @@ async function enrich(retry = true) {
     for (const f of queue.values()) {
       assertLocale(epoch);
       if (!indexed(f.path)) continue;
-      metaProgress = tr('正在更新资料 ') + ++done + '/' + queue.size;
-      sendProgress();
+      reportMetadataStep(++done, queue.size);
       await fetchOne(f);
     }
   } catch (e) {
@@ -99,10 +98,13 @@ async function searchCandidates({ path, query }) {
       post('candidates', { path, query, results: [], error: redact(e.message) });
   }
 }
-async function applyCandidate({ path, id }) {
+async function applyCandidate({ path, id, mediaKey }) {
   const f = indexed(path),
     epoch = languageEpoch;
-  if (!f || !Number.isSafeInteger(id) || id <= 0 || !tmdbKey) return;
+  const reject = (error) => post('association', { path, ok: false, error });
+  if (!f || (mediaKey !== undefined && f.mediaKey !== mediaKey))
+    return reject(tr('无法保存修改，请检查影片和分类是否仍在片库中。'));
+  if (!Number.isSafeInteger(id) || id <= 0 || !tmdbKey) return reject(tr('TMDB 请求失败'));
   const type = f.kind === 'series' ? 'tv' : 'movie',
     key = f.mediaKey;
   try {
@@ -111,7 +113,8 @@ async function applyCandidate({ path, id }) {
     const rec = recordFromTMDB(type, await chineseRecord(type, row));
     if (!rec.title) throw Error(tr('TMDB 请求失败'));
     assertLocale(epoch);
-    if (indexed(path)?.mediaKey !== key) return;
+    if (indexed(path)?.mediaKey !== key)
+      return reject(tr('无法保存修改，请检查影片和分类是否仍在片库中。'));
     rec.linkedAt = Date.now();
     const previous = meta[key];
     meta[key] = rec;
@@ -128,6 +131,6 @@ async function applyCandidate({ path, id }) {
     send();
     notifyPlayers();
   } catch (e) {
-    if (epoch === languageEpoch) post('association', { path, ok: false, error: redact(e.message) });
+    reject(redact(e.message));
   }
 }

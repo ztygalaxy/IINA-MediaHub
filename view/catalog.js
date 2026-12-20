@@ -69,8 +69,7 @@ function viewingChoice(group, history = watch) {
 function episodeTally(group) {
   const episodes = new Set(), completed = new Set();
   for (const f of group) {
-    const { season, number } = episodeParts(f);
-    const id = number === null ? f.path : season + ':' + number;
+    const id = episodeId(f);
     episodes.add(id);
     if (watch[f.path]?.completed) completed.add(id);
   }
@@ -128,15 +127,19 @@ function tagLine(f, total) {
     .filter(Boolean)
     .join(' · ');
 }
+function inCollection(id, group) {
+  if (active === 'saved') return likes.has(id);
+  return active === 'all' || group.some((x) => x.category === active);
+}
+function hasFilters() {
+  return !!$('search').value.trim() || decadeFilter !== 'all';
+}
 function visibleCards() {
   const needle = $('search').value.trim().normalize('NFKC').toLowerCase(),
     cards = [];
   for (const [id, group] of groups) {
+    if (!inCollection(id, group)) continue;
     const f = firstPlayable(group);
-    if (
-      active === 'saved' ? !likes.has(id) : active !== 'all' && !group.some((x) => x.category === active)
-    )
-      continue;
     const year = Number(releaseYear(f));
     if (decadeFilter !== 'all' && Math.floor(year / 10) * 10 !== Number(decadeFilter)) continue;
     if (needle) {
@@ -194,6 +197,34 @@ function seasonEpisodeLabel(f) {
 function watchTitle(f) {
   return [pretty(f), seasonEpisodeLabel(f)].filter(Boolean).join(' · ');
 }
+let refreshBase = null, refreshResult = null, unavailable = 0, metaStep;
+function renderRefresh() {
+  const running = busy || loadingMeta || !!refreshBase;
+  const feedback = $('refresh-feedback'), meter = $('refresh-meter');
+  const warning = unavailable
+    ? tr('部分文件夹无法访问。已保留上次的记录，请检查磁盘连接和访问权限后重试。')
+    : errors[0] || metaProgress;
+  const retry = !running && !!warning;
+  $('refresh').disabled = running || !roots.length;
+  $('refresh').textContent = tr(retry ? '↻ 重试' : '↻ 刷新片库');
+  let message = '';
+  if (running) message = loadingMeta && !busy ? metaProgress : tr('正在扫描文件夹…  ').trim();
+  else if (retry) message = warning;
+  else if (refreshResult) {
+    const { total, added } = refreshResult;
+    const counts = english() ? countLabel(total, 'title') + ', ' + added + ' new'
+      : total + ' 部影片，新增 ' + added + ' 部';
+    message = '✓ ' + tr('刷新完成') + ' · ' + counts;
+  }
+  feedback.hidden = !message;
+  feedback.classList.toggle('notice', retry);
+  $('refresh-message').textContent = message;
+  meter.hidden = !running;
+  if (loadingMeta && !busy && metaStep?.total > 1) {
+    meter.max = metaStep.total;
+    meter.value = metaStep.current;
+  } else meter.removeAttribute('value');
+}
 function renderStatus() {
   $('errors').textContent = errors.join('\n');
   $('progress').textContent = busy
@@ -201,8 +232,8 @@ function renderStatus() {
     : errors.includes(metaProgress)
       ? ''
       : metaProgress;
-  $('refresh').disabled = busy || loadingMeta;
-  $('enrich').disabled = busy || loadingMeta || !hasKey || !items.length;
+  renderRefresh();
+  $('enrich').disabled = busy || loadingMeta || !!refreshBase || !hasKey || !items.length;
   $('report').textContent = [...errors, ...report].join('\n');
 }
 function renderFolders() {
@@ -242,6 +273,7 @@ function render() {
   select.value = decadeFilter;
   artObserver?.disconnect();
   const cards = visibleCards();
+  renderActiveFilters(cards.length);
   renderContinue(true, cards);
   $('count').textContent = countLabel(cards.length, 'title', ' 部');
   const grid = $('grid');
@@ -253,33 +285,26 @@ function render() {
   const empty = $('empty');
   empty.hidden = !!cards.length;
   if (empty.hidden) return;
-  const first = !roots.length && !items.length,
-    saved = active === 'saved';
-  empty.replaceChildren(
-    el(
-      'h2',
-      '',
-      busy
-        ? tr('正在查找影片…')
-        : first
-          ? tr('从一个影片文件夹开始')
-          : saved
-            ? tr('还没有收藏')
-            : tr('没有找到影片'),
-    ),
-  );
-  if (busy) return;
-  empty.append(
-    el(
-      'p',
-      '',
-      first
-        ? tr('电影和剧集会按海报排列，文件名和位置保持不变。')
-        : saved
-          ? tr('在首页或影片详情中点爱心，即可收藏。')
-          : tr('试试其他筛选条件，或在设置中检查影片文件夹。'),
-    ),
-  );
-  if (first)
+  const state = emptyState();
+  empty.replaceChildren(el('h2', '', tr(state.title)));
+  if (state.hint) empty.append(el('p', '', tr(state.hint)));
+  if (state.clear)
+    empty.append(action(tr('清除筛选'), clearFilters, 'light action', 'close', tr('清除筛选')));
+  if (state.add)
     empty.append(action(tr('添加文件夹'), () => send('add'), 'light action', 'plus', tr('添加文件夹')));
+}
+function emptyState() {
+  if (busy) return { title: '正在查找影片…' };
+  if (!roots.length && !items.length)
+    return { title: '从一个影片文件夹开始', hint: '电影和剧集会按海报排列，文件名和位置保持不变。', add: true };
+  if (hasFilters()) {
+    for (const [id, group] of groups)
+      if (inCollection(id, group))
+        return { title: '没有符合条件的影片', hint: '试试其他片名或年代。', clear: true };
+  }
+  if (active === 'saved')
+    return { title: '还没有收藏', hint: '在首页或影片详情中点爱心，即可收藏。' };
+  if (!['all', 'films', 'series'].includes(active))
+    return { title: '这个分类还没有影片', hint: '打开影片详情，在“编辑资料”中选择此分类并保存。' };
+  return { title: '没有找到影片', hint: '试试其他筛选条件，或在设置中检查影片文件夹。' };
 }
