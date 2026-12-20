@@ -6,7 +6,7 @@ function previewKey(f) {
     w.completed ||
     w.dismissed ||
     t < 45 ||
-    t >= w.duration * 0.92 ||
+    reachedCredits(t, w.duration) ||
     !Number.isFinite(t) ||
     t > 172800
   )

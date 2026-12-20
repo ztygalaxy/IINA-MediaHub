@@ -21,10 +21,14 @@ function monitorPlayback() {
   const session = Date.now().toString(36) + Math.random().toString(36).slice(2);
   let current = null,
     offset = null,
+    restartKey = '',
     lastSent = 0;
   try {
-    const hint = /^hub:(\d+)$/.exec(iina.global.getLabel() || '');
-    if (hint) offset = Number(hint[1]);
+    const hint = /^hub:(\d+)(?::restart:([a-z0-9-]+))?$/.exec(iina.global.getLabel() || '');
+    if (hint) {
+      offset = Number(hint[1]);
+      restartKey = hint[2] || '';
+    }
   } catch (_) {}
   const next = offset === null ? null : nextController();
   if (next) {
@@ -40,7 +44,12 @@ function monitorPlayback() {
   function emit(event) {
     if (!current?.path.startsWith('/') || current.duration < 90) return;
     lastSent = Date.now();
-    iina.global.postMessage('watch-progress', { session, event, ...current });
+    const sample = { session, event, ...current };
+    if (restartKey && event === 'loaded') {
+      sample.restartKey = restartKey;
+      restartKey = '';
+    }
+    iina.global.postMessage('watch-progress', sample);
   }
   function sample(event) {
     if (!current && event !== 'loaded') return;
@@ -52,6 +61,7 @@ function monitorPlayback() {
       if (current) {
         emit('switch');
         offset = null;
+        restartKey = '';
       }
       // Hosts without the pre-load hook use the existing one-shot seek.
       if (next?.takeRestart(path)) offset = 0;
@@ -76,7 +86,7 @@ function monitorPlayback() {
     }
     // A second load event can still carry the position from before the seek.
     if (!current.duration && iina.mpv.getFlag?.('seeking')) return;
-    if (!current.duration && event === 'tick') event = 'loaded';
+    if (!current.duration && (event === 'tick' || restartKey)) event = 'loaded';
     if (Number.isFinite(seconds) && seconds > 0) current.duration = seconds;
     if (time > 0 || current.position < 3) current.position = time;
     if (event !== 'tick' || Date.now() - lastSent >= 6000) emit(event);
@@ -94,18 +104,19 @@ function monitorPlayback() {
     sample(iina.core.status.paused ? 'paused' : 'playing');
     cinemaCard.pauseChanged();
   });
-  on('mpv.end-file', () => {
+  function finish(event) {
     next?.reset();
-    emit('ended');
+    emit(event);
     current = null;
     offset = null;
+    restartKey = '';
+  }
+  on('mpv.end-file', () => {
+    finish('ended');
     cinemaCard.clear();
   });
   on('iina.window-will-close', () => {
-    next?.reset();
-    emit('closed');
-    current = null;
-    offset = null;
+    finish('closed');
     cinemaCard.close();
   });
 }

@@ -1,3 +1,14 @@
+function cachedSeasonLimits() {
+  const limits = new Map();
+  for (const [key, row] of Object.entries(seasonMeta)) {
+    const match = /^tv:(\d+):(\d+)$/.exec(key);
+    if (!match || !row?.episodes?.length) continue;
+    if (!limits.has(match[1])) limits.set(match[1], {});
+    limits.get(match[1])[match[2]] = seasonLimit(row);
+  }
+  return limits;
+}
+
 async function sharedSeason(f, season, m) {
   const epoch = languageEpoch;
   const localCount = localSeasonSize(f, season),

@@ -4,8 +4,13 @@ function episodeParts(f) {
   return { number, season: f.seasonNumber ?? (parsed ? Number(parsed[1]) : number === null ? null : 1) };
 }
 
+function reachedCredits(position, duration) {
+  return position >= 60 && position >= duration * 0.92 && duration - position <= 75;
+}
+
 function resumable(w) {
-  return !!w && !w.completed && w.duration >= 90 && w.position >= 45 && w.position < w.duration * 0.92;
+  return !!w && !w.completed && w.duration >= 90 && w.position >= 45 &&
+    !reachedCredits(w.position, w.duration);
 }
 
 // A numbered episode has one place in a show. Its files keep independent history.
@@ -50,8 +55,12 @@ function nextEpisode(files, current, ends = {}, history = null) {
     if (record?.completed) completed.add(key);
     if (f.icloud) continue;
     const prior = available.get(key);
+    // The index and the poster wall can list multiple encodes in different orders.
     const previous = prior && history?.[prior.path];
-    if (!prior || (resumable(record) && (!resumable(previous) || record.updatedAt >= previous.updatedAt)))
+    const recent = resumable(record) ? record.updatedAt ?? 0 : -1;
+    const priorTime = resumable(previous) ? previous.updatedAt ?? 0 : -1;
+    if (!prior || recent > priorTime ||
+        (recent === priorTime && f.path.localeCompare(prior.path, uiLocale, { numeric: true }) < 0))
       available.set(key, f);
   }
   for (let step = 0; step < available.size; step++) {

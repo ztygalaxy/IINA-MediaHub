@@ -175,6 +175,7 @@ test('a window left over after a hot update cannot call the native player or era
   const old = setup();
   await old.handlers['add-path']({ path: '/Demo' });
   const path = old.run('items[0].path');
+  old.storage[path] = 'video';
   old.player['watch-progress']({ path, session: 'old', event: 'paused', position: 600, duration: 2700 });
   const current = setup(old.storage);
   await current.handlers.scan();
@@ -195,9 +196,10 @@ test('a window left over after a hot update cannot call the native player or era
 });
 
 test('session progress ignores stale close, accepts explicit backward seek and manual completion', async () => {
-  const { run, handlers, player, players } = setup();
+  const { run, handlers, player, players, storage } = setup();
   await handlers['add-path']({ path: '/Demo' });
   const path = run('items[0].path');
+  storage[path] = 'video';
   const sample = (session, event, position) =>
     player['watch-progress']({ path, session, event, position, duration: 2700 });
   sample('a', 'paused', 641);
@@ -218,6 +220,75 @@ test('session progress ignores stale close, accepts explicit backward seek and m
   await handlers.play({ path });
   assert.equal(players.at(-1).label, 'hub:0');
 });
+test('long movies stay resumable at 92% and automatic completion keeps the actual position', async () => {
+  const { run, handlers, player, players, storage } = setup();
+  await handlers['add-path']({ path: '/Demo' });
+  const path = run('items.find(f => f.kind === "films").path');
+  storage[path] = 'video';
+  const sample = position => player['watch-progress']({ path, session: 'movie', event: 'paused', position, duration: 7200 });
+  const saved = () => JSON.parse(storage['@data/progress.json'])[path];
+  sample(6624);
+  assert.equal(saved().completed, false);
+  assert.equal(run('previewKey(items.find(f => f.kind === "films"))'), 6624000);
+  await handlers.play({ path });
+  assert.equal(players.at(-1).label, 'hub:6621');
+  sample(7124);
+  assert.equal(saved().completed, false);
+  sample(7125);
+  assert.equal(saved().completed, true);
+  assert.equal(saved().position, 7125);
+  assert.equal(run('previewKey(items.find(f => f.kind === "films"))'), 0);
+  assert.equal(run('reachedCredits(60, 120)'), false);
+  assert.equal(run('reachedCredits(111, 120)'), true);
+});
+
+test('restart preserves progress until the requested file actually loads', async () => {
+  const { run, handlers, player, players, storage, events, iina } = setup();
+  await handlers['add-path']({ path: '/Demo' });
+  const path = run('items[0].path');
+  const restart = () => handlers['watch-action']({ path, action: 'restart' });
+  const saved = () => JSON.parse(storage['@data/progress.json'])[path];
+  player['watch-progress']({ path, session: 'old', event: 'paused', position: 880, duration: 2000 });
+  const before = saved();
+  await restart();
+  assert.equal(players.length, 0);
+  assert.equal(events.at(-1)[0], 'play-error');
+  assert.deepEqual(saved(), before);
+  storage[path] = 'video';
+  const create = iina.global.createPlayerInstance;
+  iina.global.createPlayerInstance = () => { throw new Error('unavailable'); };
+  await restart();
+  assert.deepEqual(saved(), before);
+  iina.global.createPlayerInstance = create;
+  await restart();
+  const aborted = playback(players.at(-1).label, true, false);
+  aborted.status.url = path;
+  aborted.hooks.on_preloaded();
+  aborted.tick(0);
+  aborted.hooks['mpv.end-file']();
+  assert(!aborted.sent.some(([key]) => key === 'watch-progress'));
+  assert.deepEqual(saved(), before);
+
+  await restart();
+  const t = playback(players.at(-1).label, true, false);
+  t.status.url = path;
+  t.hooks.on_preloaded();
+  t.hooks['mpv.file-loaded']();
+  t.hooks['iina.file-loaded']();
+  const reports = t.sent.filter(([key]) => key === 'watch-progress').map(([, data]) => data);
+  assert.equal(reports.filter(x => x.restartKey).length, 1);
+  assert.equal(reports[0].event, 'loaded');
+  assert.deepEqual(saved(), before);
+  player['watch-progress']({ ...reports[0], restartKey: 'other-file' });
+  assert.deepEqual(saved(), before);
+  player['watch-progress'](reports[0]);
+  assert.equal(saved().position, 0);
+  assert.equal(saved().preview, 0);
+  assert.equal(saved().completed, false);
+  player['watch-progress']({ path, session: 'old', event: 'closed', position: 880, duration: 2000 });
+  assert.equal(saved().position, 0);
+});
+
 test('only the first playlist item seeks, file URL is decoded and stream queries stay private', () => {
   const hooks = {},
     seeks = [],
@@ -984,11 +1055,47 @@ test('continue watching skips a completed alternate and otherwise resumes the ri
   assert.equal(run('viewingChoice(items).target.path'), 'p2');
 });
 
+test('autoplay and the shelf agree on watched episodes, versions, gaps and season boundaries', async () => {
+  const { run, handlers, storage } = setup();
+  await handlers['add-path']({ path: '/Demo' });
+  const paths = run(`
+    const start = items.find(f => f.kind === 'series' && f.episodeNumber === 1);
+    const episode = (s, n, path) => ({...start, seasonNumber:s, episodeNumber:n, path:'/Demo/'+path});
+    items = [start, episode(1,2,'B'), episode(1,2,'B-alt'), episode(1,3,'C-10'),
+      episode(1,3,'C-2'), episode(2,1,'D'), episode(3,1,'E')];
+    meta[start.mediaKey] = {type:'tv',id:42};
+    const done = {completed:true, updatedAt:1};
+    watchState[start.path] = {...done,updatedAt:5};
+    watchState[items[2].path] = done;
+    const auto = () => nextCard(start.path)?.path;
+    const shelf = () => continueChoice([...items].reverse(), watchState, displayMeta()[start.mediaKey].seasonEnds)?.target.path;
+    items.map(f => f.path)`);
+  for (const path of paths) storage[path] = 'video';
+  const check = (expected) => {
+    assert.equal(run('shelf()'), expected);
+    assert.equal(run('auto()'), expected);
+  };
+  check(paths[4]);
+  run('watchState[items[3].path] = {position:800,duration:2000,updatedAt:2}');
+  check(paths[3]);
+  run('watchState[items[3].path] = done');
+  check(paths[5]);
+  run('watchState[items[5].path] = done; seasonMeta["tv:42:2"] = {episodes:[{number:1},{number:2}]}');
+  check(undefined);
+  run('seasonMeta["tv:42:2"].episodes.pop()');
+  check(paths[6]);
+  run('items[6].icloud = true');
+  check(undefined);
+  run('items[6].icloud = false; items.splice(1,2)');
+  check(undefined);
+});
+
 test('dismiss hides one show across restarts without clearing resume, edits or favorites', async () => {
   const { handlers, player, run, storage } = setup();
   await handlers['add-path']({ path: '/Demo' });
   const eps = run('items.filter(f => f.kind === "series")');
   const path = eps[1].path;
+  storage[path] = 'video';
   const sample = (p, t, event = 'tick') =>
     player['watch-progress']({ session: 'A', event, path: p, position: t, duration: 2000 });
   sample(eps[0].path, 150);
@@ -1019,6 +1126,8 @@ test('completion advances across seasons, respects missing files, and never fabr
   const action = (f, action, season) => handlers['watch-action']({ path: f.path, action, season });
   const choice = () => run('continueChoice(items, watchState)');
   player['watch-progress']({ path: a.path, session: 'A', event: 'tick', position: 1880, duration: 2000 });
+  assert.equal(choice().target.path, a.path);
+  player['watch-progress']({ path: a.path, session: 'A', event: 'tick', position: 1925, duration: 2000 });
   assert.equal(choice().target.path, b.path);
   assert.equal(run('watchState[items[1].path]'), undefined);
   await action(a, 'dismiss');

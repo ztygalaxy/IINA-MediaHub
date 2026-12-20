@@ -17,13 +17,7 @@ function displayMeta() {
       };
   }
   // Send just the episode bounds needed on the shelf, not the entire season cache.
-  const limits = new Map();
-  for (const [key, row] of Object.entries(seasonMeta)) {
-    const match = /^tv:(\d+):(\d+)$/.exec(key);
-    if (!match || !row?.episodes?.length) continue;
-    if (!limits.has(match[1])) limits.set(match[1], {});
-    limits.get(match[1])[match[2]] = seasonLimit(row);
-  }
+  const limits = cachedSeasonLimits();
   for (const [key, value] of Object.entries(display)) {
     const seasonEnds = value.type === 'tv' && limits.get(String(value.id));
     if (seasonEnds) display[key] = { ...value, seasonEnds };

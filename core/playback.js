@@ -35,15 +35,17 @@ function updateWatch(sample) {
     if (owner && owner !== session) stopTracking(path);
     owners.set(path, session);
   }
-  if (position < 3 && old?.position >= 45) return;
-  if (old?.completed && position < 45) return;
-  const completed = position >= 60 && (position >= duration * 0.92 || duration - position <= 75);
+  // Opening a player does not mean the file loaded. Only the requested
+  // file's first valid sample may replace a saved position with zero.
+  const restarted = event === 'loaded' && sample.restartKey && sample.restartKey === cacheTag(path);
+  if (!restarted && position < 3 && old?.position >= 45) return;
+  if (!restarted && old?.completed && position < 45) return;
   const capture = end || event === 'paused';
   watchState[path] = {
     duration,
-    position: completed ? duration : position,
-    completed,
-    preview: capture ? position : (old?.preview ?? old?.position ?? 0),
+    position: Math.min(position, duration),
+    completed: reachedCredits(position, duration),
+    preview: capture || restarted ? position : (old?.preview ?? old?.position ?? 0),
     updatedAt: Date.now(),
     dismissed: !!old?.dismissed && event !== 'loaded' && event !== 'playing',
   };
@@ -80,16 +82,15 @@ function playMedia({ path, restart }) {
     post('play-error', tr('请先在访达中下载再播放'));
     return false;
   }
-  if (unavailableRoots.has(f.root) && !iina.file.exists(path)) {
-    post('play-error', tr('无法打开影片，请检查文件位置和访问权限后重试。'));
-    return false;
-  }
   const w = watchState[path];
   const resume = !restart && resumable(w);
   const offset = resume ? Math.max(0, Math.round(w.position) - 3) : 0;
   try {
-    const result = iina.global.createPlayerInstance({ url: path, enablePlugins: true, label: 'hub:' + offset });
-    if (result !== false) return true;
+    if (iina.file.exists(path)) {
+      const label = restart ? 'hub:0:restart:' + cacheTag(path) : 'hub:' + offset;
+      const result = iina.global.createPlayerInstance({ url: path, enablePlugins: true, label });
+      if (result !== false) return true;
+    }
   } catch (_) {}
   post('play-error', tr('无法打开影片，请检查文件位置和访问权限后重试。'));
   return false;
@@ -98,8 +99,8 @@ function nextCard(path) {
   const f = indexed(path);
   if (!autoNext || f?.kind !== 'series' || f.icloud) return null;
   const m = meta[f.mediaKey];
-  const { row } = episodeSource(f, m);
-  const next = nextEpisode(items, f, { [episodeParts(f).season]: seasonLimit(row) });
+  const ends = m?.type === 'tv' ? cachedSeasonLimits().get(String(m.id)) : undefined;
+  const next = nextEpisode(items, f, ends, watchState);
   if (!next || !indexed(next.path) || !iina.file.exists(next.path)) return null;
   const { season, number } = episodeParts(next),
     { ep } = episodeSource(next, m),
@@ -128,7 +129,10 @@ function respondNext(data, sender) {
 function watchAction({ path, action, season, number }) {
   const file = indexed(path);
   if (!file) return;
-  if (action === 'restart' && (season !== undefined || !playMedia({ path, restart: true }))) return;
+  if (action === 'restart') {
+    if (season === undefined) playMedia({ path, restart: true });
+    return;
+  }
   if (action === 'dismiss') {
     if (!watchState[path]) return;
     watchState[path].dismissed = true;
@@ -146,7 +150,7 @@ function watchAction({ path, action, season, number }) {
       if (choice && !targets.includes(choice.target) && Number.isFinite(choice.updatedAt))
         updatedAt = Math.min(updatedAt, choice.updatedAt - 1);
     } else {
-      if (!['watched', 'unwatched', 'restart', 'clear'].includes(action)) return;
+      if (!['watched', 'unwatched', 'clear'].includes(action)) return;
       if (season !== undefined) {
         if (file.kind !== 'series' || !['watched', 'unwatched'].includes(action) ||
             season !== (episodeParts(file).season ?? 'unknown')) return;
