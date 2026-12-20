@@ -701,6 +701,38 @@ test('picks prefer series, skip dismissed shows and cloud placeholders, then use
   assert.equal(run('picks(4)'), '');
 });
 
+test('unmatched videos fill unused rail slots only when local artwork is enabled', () => {
+  const nodes = {
+    search: { value: '' }, 'rail-head': { style: { setProperty() {}, removeProperty() {} } },
+    'continue-list': { updateEdges() {}, replaceChildren(...cards) { this.cards = cards; } },
+  };
+  const run = libraryView({ document: { getElementById: id => nodes[id] ??= {}, addEventListener() {} } });
+  run(`renderHero = () => {};
+    tile = f => uid(f);
+    items = ['watching','hidden','cloud','local','movie','matched'].map(key => ({
+      title:key, path:key, mediaKey:key, kind:['movie','matched'].includes(key) ? 'films' : 'series',
+      icloud:key === 'cloud'
+    }));
+    buildGroups();
+    watch.watching = {position:75, duration:900, updatedAt:2};
+    watch.hidden = {position:55, duration:900, updatedAt:1, dismissed:true};
+    railColumns = 4;
+    renderContinue()`);
+  const cards = () => nodes['continue-list'].cards;
+  assert.deepEqual(cards(), ['watching', 'local', 'matched', 'movie']);
+  assert.equal(run('focusList.map(uid).join()'), 'watching');
+  assert.equal(nodes['rail-count'].textContent, '1 部');
+  run('meta.matched = {id:42}; railColumns = 3; renderContinue()');
+  assert.deepEqual(cards(), ['watching', 'matched', 'local']);
+  run('frames = false; renderContinue()');
+  assert.deepEqual(cards(), ['watching', 'matched']);
+  run('frames = true; framesUnavailable = true; renderContinue()');
+  assert.deepEqual(cards(), ['watching', 'matched']);
+  run('meta = {}; renderContinue()');
+  assert.deepEqual(cards(), ['watching']);
+  assert(nodes['picks-heading'].hidden);
+});
+
 test('movie posters use actual resume progress even outside Continue Watching', () => {
   const run = libraryView();
   run(`items = Array.from({length: 14}, (_, i) => ({ kind: 'films', path: '/m' + i }));
@@ -784,6 +816,28 @@ test('season and hero count each episode once and preserve individual version st
   assert.equal(run('watch[items[1].path].position'), 580);
   assert(run('watch[items[0].path].completed'));
   assert(run('choices.clear(); items[0].icloud=true; rows()[0].file === items[1]'));
+});
+
+test('switching versions in details keeps the episode and distinguishes a real next episode', () => {
+  const run = libraryView();
+  run(`items = ['4K','1080p','next','alternate'].map((path,i) => ({
+      path, mediaKey:'s', kind:'series', episodeNumber:i < 2 ? 1 : 2
+    }));
+    const choices = new Map([['1:1','1080p'], ['1:2','alternate']]);
+    const destination = () => detailDestination(items[0], items, choices);
+    watch['4K'] = {position:550, duration:900, updatedAt:1}`);
+  assert.equal(run('destination().target.path'), '1080p');
+  assert.equal(run('destination().currentId'), '1:1');
+  assert.equal(run('destination().upcoming'), false);
+  assert.equal(run('viewingChoice(items).target.path'), '4K');
+  run("watch['4K'].completed = true");
+  assert.equal(run('destination().target.path'), 'alternate');
+  assert.equal(run('destination().currentId'), '1:2');
+  assert.equal(run('destination().upcoming'), true);
+  run('watch.alternate = {position:100, duration:900, updatedAt:2}');
+  assert.equal(run('destination().upcoming'), false);
+  run("choices.set('1:2','removed')");
+  assert.equal(run('destination().target.path'), 'alternate');
 });
 
 test('continue watching skips a completed alternate and otherwise resumes the right file', () => {

@@ -297,8 +297,9 @@ function applyPrefs(p) {
   if (!p) return;
   renderPausePrefs(p.pause);
   frames = p.frames !== false;
+  framesUnavailable = !!p.framesUnavailable;
   likes = new Set(p.favorites || []);
   $('use-frames').checked = frames;
-  $('frame-warning').hidden = !p.framesUnavailable;
+  $('frame-warning').hidden = !framesUnavailable;
   $('auto-next').checked = p.autoNext !== false;
 }

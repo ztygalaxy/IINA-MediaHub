@@ -505,10 +505,18 @@ body:has(dialog[open]) {
   color: #a4a7af;
 }
 .episode-list.compact {
-  grid-template-columns: repeat(auto-fill, minmax(74px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 74px), 1fr));
   gap: 10px;
 }
+.episode-list.compact.episode-files {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
+}
+.episode-list.compact + .episode-files {
+  margin-top: 10px;
+}
 .episode-list.compact button {
+  overflow: hidden;
+  text-overflow: ellipsis;
   border-radius: 11px;
   background: #ffffff0c;
   color: #eee;

@@ -518,10 +518,13 @@ function renderContinue(force = false, cards = null) {
   const show = active === 'all' && !filtersOpen && !hasFilters();
   railChoices.clear();
   if (show) for (const entry of watching()) railChoices.set(uid(entry.target), entry);
-  const list = [...railChoices.values()].map((entry) => entry.target),
-    featured = show
-      ? (cards ?? visibleCards()).filter((f) => effective(f).id && !railChoices.has(uid(f)))
-      : [];
+  const list = [...railChoices.values()].map((entry) => entry.target);
+  const featured = [], local = [];
+  if (show) for (const f of cards ?? visibleCards()) {
+    if (railChoices.has(uid(f))) continue;
+    if (effective(f).id) featured.push(f);
+    else if (frames && !framesUnavailable) local.push(f);
+  }
   focusList = [...list, ...featured].slice(0, 5);
   if (!focusList.length && show && items.length)
     focusList = (cards ?? visibleCards()).filter((f) => !f.icloud).slice(0, 5);
@@ -534,6 +537,7 @@ function renderContinue(force = false, cards = null) {
     renderHero();
   }
   const picks = railPicks(featured, list.length, railColumns);
+  picks.push(...railPicks(local, list.length + picks.length, railColumns));
   const signature = JSON.stringify([
     list.map((f) => [
       f.path,

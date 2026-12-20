@@ -1,5 +1,6 @@
 let likes = new Set(),
   frames = true,
+  framesUnavailable = false,
   serial = 0;
 const artCache = new Map(),
   pendingArt = new Map(),

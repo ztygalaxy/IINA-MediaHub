@@ -16,6 +16,20 @@ function seasonEntries(group, season, choices) {
   return [...entries.values()];
 }
 
+// Changing encodes changes the file, never the episode that playback advances to.
+function detailDestination(f, group, choices) {
+  const choice = viewingChoice(group);
+  const base = choice?.target || f;
+  const id = episodeId(base);
+  const selected = choices?.get(id);
+  const target = (selected && group.find((file) => file.path === selected)) || base;
+  return {
+    target,
+    currentId: choice ? id : null,
+    upcoming: !!choice && episodeId(choice.source) !== id && !watchInfo(target.path),
+  };
+}
+
 function versionInfo(file) {
   const name = file.path.split('/').pop().replace(/\.icloud$/i, '');
   const resolution = /(?:^|[^a-z0-9])(4k|2160p|1080p|720p|480p|8k|4320p)(?![a-z0-9])/i.exec(name)?.[1].toLowerCase();
@@ -34,18 +48,21 @@ function versionStatus(file, inline = false) {
   return inline ? (english() ? time + ' on this version' : '此版本' + time) : time;
 }
 
+function setVersionPanel(line, open) {
+  line.querySelector('.version-panel').hidden = !open;
+  line.querySelector('.version-toggle').setAttribute('aria-expanded', String(open));
+}
+
 function versionPicker(entry, line, copy, choose) {
   const { file, files } = entry;
   const summary = el('div', 'version-summary');
   const panel = el('div', 'version-panel');
-  panel.hidden = true;
   const count = countLabel(files.length, 'version', ' 个版本');
   const info = files.map(versionInfo);
   const index = files.indexOf(file);
   const caption = [info[index].quality || info[index].codec, count].filter(Boolean).join(' · ');
   function expand(show) {
-    panel.hidden = !show;
-    toggle.setAttribute('aria-expanded', String(show));
+    setVersionPanel(line, show);
     if (show) {
       panel.querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
       panel.scrollIntoView({ block: 'nearest' });
@@ -54,7 +71,6 @@ function versionPicker(entry, line, copy, choose) {
   const toggle = button(tr('选择版本') + ' · ' + caption, () => expand(panel.hidden),
     'version-toggle secondary', 'next', caption);
   toggle.title = file.path;
-  toggle.setAttribute('aria-expanded', 'false');
   summary.append(toggle, el('span', 'episode-state', versionStatus(file, true)));
   copy.querySelector('.episode-heading').after(summary);
   panel.setAttribute('role', 'group');
@@ -66,6 +82,7 @@ function versionPicker(entry, line, copy, choose) {
       else choose(variant);
     }, 'version-option', 'check', '', i === index);
     option.title = variant.path;
+    option._file = variant;
     const detail = el('span', 'version-info');
     if (quality) detail.append(el('b', '', quality === '4K' ? '4K UHD' : quality));
     if (codec) detail.append(el('span', '', codec));
@@ -84,4 +101,5 @@ function versionPicker(entry, line, copy, choose) {
     expand(false);
   });
   line.append(panel);
+  setVersionPanel(line, false);
 }

@@ -103,6 +103,10 @@ function locateEpisode(f, container) {
   row.focus({ preventScroll: true });
   row.scrollIntoView({ block: 'center' });
 }
+function restoreEpisodePosition(dialog, anchor, top, control = anchor) {
+  control.focus({ preventScroll: true });
+  dialog.scrollTop = Math.round(dialog.scrollTop + anchor.getBoundingClientRect().top - top);
+}
 function renderEpisodes(f, group, container) {
   endEpisodeView();
   container._stripResize?.disconnect();
@@ -119,11 +123,11 @@ function renderEpisodes(f, group, container) {
   const header = el('div', 'season-header'),
     tools = el('div', 'season-tools row'),
     tabs = el('div', 'season-tabs');
-  const target = viewingChoice(group)?.target;
+  const { target, currentId, upcoming } = detailDestination(f, group, choices);
   const rerender = () => renderEpisodes(f, group, container);
   header.append(el('h3', '', tr('选集')), el('span', 'small-note'));
-  if (target) {
-    const label = watchInfo(target.path) ? tr('定位当前集') : tr('定位下一集');
+  if (currentId) {
+    const label = upcoming ? tr('定位下一集') : tr('定位当前集');
     tools.append(action(
       label + ' · ' + (seasonEpisodeLabel(target) || target.name),
       () => locateEpisode(f, container),
@@ -137,7 +141,7 @@ function renderEpisodes(f, group, container) {
       () => {
         compactEpisodes = !compactEpisodes;
         rerender();
-        if (target && selectedSeason === seasonOf(target)) locateEpisode(f, container);
+        if (currentId && selectedSeason === seasonOf(target)) locateEpisode(f, container);
       },
       'episode-mode secondary sm',
     ),
@@ -165,10 +169,11 @@ function renderEpisodes(f, group, container) {
   );
   if (details?.error) container.append(el('p', 'small-note', details.error));
   const list = el('div', 'episode-list' + (compactEpisodes ? ' compact' : ''));
+  let extras;
   for (const entry of entries) {
     const { file: ep, done, id } = entry;
     const n = episodeParts(ep).number;
-    const current = target && episodeId(target) === id;
+    const current = currentId === id;
     let row;
     if (compactEpisodes) {
       row = textButton(
@@ -179,21 +184,24 @@ function renderEpisodes(f, group, container) {
       row.disabled = !!ep.icloud;
       row.title = (byNumber.get(n)?.name || ep.name) + ' · ' +
         (done ? tr('已看') : watchInfo(ep.path) ? tr('继续播放') : tr('未看'));
-    } else row = episodeRow(entry, byNumber.get(n), container._season.waiting, current, (selected) => {
+    } else row = episodeRow(entry, byNumber.get(n), container._season.waiting, current && upcoming, (selected) => {
       choices.set(id, selected.path);
       const dialog = container.closest('.modal');
       const top = row.getBoundingClientRect().top;
       rerender();
       detailPlayback(f, dialog);
       const next = [...container.querySelectorAll('.episode-row')].find((el) => el._file === selected);
-      dialog.scrollTop += next.getBoundingClientRect().top - top;
-      next.querySelector('.version-toggle').focus({ preventScroll: true });
+      restoreEpisodePosition(dialog, next, top, next.querySelector('.version-toggle'));
     });
     row._file = ep;
     if (current) row.setAttribute('aria-current', 'true');
-    list.append(row);
+    if (compactEpisodes && n === null) {
+      extras ??= el('div', 'episode-list compact episode-files');
+      extras.append(row);
+    } else list.append(row);
   }
-  container.append(list);
+  if (list.childElementCount) container.append(list);
+  if (extras) container.append(extras);
 }
 function closeDetail() {
   guardEdits(dismissDetail);
@@ -214,27 +222,25 @@ function dismissDetail() {
 function detailPlayback(f, dialog) {
   const tv = isSeries(f),
     lower = dialog.querySelector('.detail-lower'),
-    group = groupFor(f),
-    choice = viewingChoice(group),
-    selected = choice && lower._versions?.get(episodeId(choice.target)),
-    target = (selected && group.find((ep) => ep.path === selected)) || choice?.target || f,
+    { target, currentId, upcoming } = detailDestination(f, groupFor(f), lower._versions),
     w = watchInfo(target.path),
     line = dialog.querySelector('.watch-line'),
     actions = dialog.querySelector('.detail-actions');
   let primary = tv ? tr('选集') : tr('播放电影');
   if (w) primary = tr('继续播放');
-  else if (choice) primary = watchInfo(choice.target.path) ? tr('播放') : tr('播放下一集');
+  else if (currentId) primary = upcoming ? tr('播放下一集') : tr('播放');
   const play = () => {
-    if (tv && !choice) lower.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    if (tv && !currentId) lower.scrollIntoView({ block: 'start', behavior: 'smooth' });
     else send('play', { path: target.path });
   };
   actions.querySelector('.primary-play')?.remove();
   const playButton = action(primary, play, 'primary-play', 'play', primary);
-  playButton.disabled = !!target.icloud && (!tv || !!choice);
+  playButton.disabled = !!target.icloud && (!tv || !!currentId);
   actions.prepend(playButton);
+  dialog.querySelector('.detail-reveal').onclick = () => send('reveal', { path: target.path });
   line.replaceChildren();
   if (tv && !w) {
-    if (choice) line.append(el('span', '', seasonEpisodeLabel(target)));
+    if (currentId) line.append(el('span', '', seasonEpisodeLabel(target)));
     return;
   }
   const controls = el('div', 'row watch-actions');
@@ -262,19 +268,33 @@ function refreshDetailWatch(previous) {
 }
 function refreshDetailContent(f, dialog) {
   const scroll = dialog.scrollTop;
-  // Stills, descriptions and watched badges can change heights above the focused episode.
   const anchor = document.activeElement;
-  const top = anchor?._file && dialog.contains(anchor) && anchor.matches('.episode-list > *')
-    ? anchor.getBoundingClientRect().top : undefined;
+  const focused = dialog.contains(anchor) && anchor.closest('.episode-list > *');
+  const focusId = focused && episodeId(focused._file);
+  const versionControl = focused && anchor.matches('.version-option, .version-toggle');
+  const top = focused && (versionControl ? anchor : focused).getBoundingClientRect().top;
+  const expanded = new Set([...dialog.querySelectorAll('.version-panel:not([hidden])')]
+    .map((panel) => episodeId(panel.closest('.episode-row')._file)));
   detailPlayback(f, dialog);
   if (isSeries(f)) renderEpisodes(f, groupFor(f), dialog.querySelector('.detail-lower'));
-  dialog.scrollTop = scroll;
-  if (top === undefined) return;
-  const row = [...dialog.querySelectorAll('.episode-list > *')].find((el) => el._file.path === anchor._file.path);
-  if (row) {
-    row.focus({ preventScroll: true });
-    dialog.scrollTop += row.getBoundingClientRect().top - top;
+  // Restore panel heights before scrolling. A new progress record can change
+  // the default file for a row while the user is looking at another version.
+  let row;
+  if (expanded.size || focusId) {
+    for (const item of dialog.querySelectorAll('.episode-list > *')) {
+      const id = episodeId(item._file);
+      if (expanded.has(id)) setVersionPanel(item, true);
+      if (id === focusId) row = item;
+    }
   }
+  dialog.scrollTop = scroll;
+  if (!row) return;
+  let control;
+  if (anchor.matches('.version-option')) {
+    control = [...row.querySelectorAll('.version-option')]
+      .find((option) => option._file.path === anchor._file.path);
+  } else if (anchor.matches('.version-toggle')) control = row.querySelector('.version-toggle');
+  restoreEpisodePosition(dialog, control || row, top);
 }
 function openDetail(f, { season = null, locate = false } = {}) {
   if (!f) return;
@@ -290,7 +310,7 @@ function openDetail(f, { season = null, locate = false } = {}) {
   const tools = el('div', 'detail-tools');
   tools.append(
     button(tr('编辑资料'), () => showEditor(f, dialog), 'detail-edit', 'edit'),
-    button(tr('在访达中显示'), () => send('reveal', { path: f.path }), 'detail-reveal', 'reveal'),
+    button(tr('在访达中显示'), null, 'detail-reveal', 'reveal'),
     button(tr('关闭详情'), closeDetail, 'detail-close', 'close'),
   );
   dialog.setAttribute('role', 'dialog');
