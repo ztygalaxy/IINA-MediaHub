@@ -1,5 +1,6 @@
 {
   "我的片库": "My Library",
+  "无法保存片库索引，下次启动时将重新扫描。": "The library index could not be saved. MediaHub will scan again at startup.",
   "主演": "Starring",
   "向左浏览主演": "Previous cast members",
   "向右浏览主演": "Next cast members",

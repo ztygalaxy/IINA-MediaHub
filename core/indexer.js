@@ -142,6 +142,7 @@ function addFile(source, root, seen, output, assignments = overrides) {
 }
 let scanning = null,
   scanAgain = false,
+  checkingIndex = false,
   refreshing = false,
   unavailableRoots = new Set();
 async function refreshLibrary() {
@@ -201,24 +202,30 @@ async function rebuildIndex() {
   checkMissingCache();
   iina.global.postMessage(null, 'auto-next', { on: autoNext });
 }
-function scan() {
+function scan(startup = false) {
   if (scanning) {
     scanAgain = true;
+    checkingIndex = false;
     return scanning;
   }
   busy = true;
+  checkingIndex = startup && !!savedIndex && items.length > 0;
+  let unchanged = false;
   scanning = Promise.resolve()
     .then(async () => {
       do {
         scanAgain = false;
         await rebuildIndex();
       } while (scanAgain);
+      unchanged = persistIndex() && checkingIndex;
     })
     .catch((err) => fail(tr('扫描失败　') + redact(err)))
     .finally(() => {
       scanning = null;
       busy = false;
-      send();
+      checkingIndex = false;
+      if (unchanged) post('progress', { ...progressInfo(), report });
+      else send();
       if (!refreshing) refreshLocale().catch(() => {});
     });
   return scanning;

@@ -110,6 +110,73 @@ test('corrupt JSON is preserved across subsequent writes', async () => {
   assert.equal(storage['@data/catalog.json'], '{');
   assert(run('errors.length') > 0);
 });
+test('warm start shows the last inventory before find and reconciles changes without losing user data', async () => {
+  const initial = setup();
+  await initial.handlers['add-path']({ path: '/Demo' });
+  const path = initial.run('items[0].path');
+  initial.player['watch-progress']({ path, session: 'one', event: 'tick', position: 105, duration: 900 });
+  const storage = initial.storage;
+  assert(storage['@data/library-index.json']);
+  assert(!storage['@data/library-index.json'].includes('"position"'));
+  const warm = setup(storage);
+  let finish;
+  warm.iina.utils.exec = () => new Promise(resolve => { finish = resolve; });
+  const pending = warm.handlers.ready({});
+  await new Promise(resolve => setImmediate(resolve));
+  const inventories = () => warm.events.filter(([name]) => name === 'library').map(([, value]) => value);
+  assert.equal(inventories().length, 1);
+  assert.equal(inventories()[0].items.length, 3);
+  assert.equal(inventories()[0].watch[path].position, 105);
+  finish({ status: 0, stdout: '/Demo/New.mkv\0' });
+  await pending;
+  assert.deepEqual(inventories().at(-1).items.map(f => f.path), ['/Demo/New.mkv']);
+  assert.equal(inventories().at(-1).watch[path].position, 105);
+  assert.equal(setup(storage).run('items[0].path'), '/Demo/New.mkv');
+});
+
+test('an unchanged start sends one library and an offline drive preserves its last inventory', async () => {
+  const { storage, handlers } = setup();
+  await handlers['add-path']({ path: '/Demo' });
+  const warm = setup(storage);
+  let writes = 0;
+  const write = warm.iina.file.write;
+  warm.iina.file.write = (key, value) => {
+    if (key === '@data/library-index.json') writes++;
+    write(key, value);
+  };
+  await warm.handlers.ready({});
+  assert.equal(warm.events.filter(([name]) => name === 'library').length, 1);
+  assert(warm.events.some(([name, value]) => name === 'progress' && value.checkingIndex && value.busy));
+  assert.equal(warm.events.at(-1)[1].busy, false);
+  assert.equal(warm.commands.length, 1);
+  await warm.handlers.scan({});
+  assert.equal(writes, 0);
+  const before = storage['@data/library-index.json'];
+  const offline = setup(storage);
+  offline.iina.utils.exec = async () => ({ status: 1, stdout: '' });
+  await offline.handlers.ready({});
+  assert.equal(offline.run('items.length'), 3);
+  assert.equal(offline.events.at(-1)[1].unavailable, 1);
+  assert.equal(storage['@data/library-index.json'], before);
+});
+
+test('stale, malformed and out-of-root inventories cannot restore a removed or excluded video', async () => {
+  const { storage, handlers } = setup();
+  await handlers['add-path']({ path: '/Demo' });
+  const key = '@data/library-index.json';
+  const snapshot = JSON.parse(storage[key]);
+  for (const path of ['/Other/File.mp4', '/Demo/../Other/File.mp4', '/Demo/unsafe.txt']) {
+    snapshot.items[0].path = path;
+    assert.equal(setup({ ...storage, [key]: JSON.stringify(snapshot) }).run('items.length'), 0);
+  }
+  assert.equal(setup({ ...storage, '@data/catalog.json': '{"roots":[]}' }).run('items.length'), 0);
+  assert.equal(setup({ ...storage, '@data/cinema-excluded-folders.json': '["/Demo/Hidden"]' }).run('items.length'), 0);
+  const damaged = setup({ ...storage, [key]: '{' });
+  assert.equal(damaged.run('items.length'), 0);
+  await damaged.handlers.ready({});
+  assert.equal(setup(damaged.storage).run('items.length'), 3);
+});
+
 test('duplicate roots and excluded folders do not leak into playback, artwork or search', async () => {
   const { handlers, run, players, commands } = setup({
     '@data/cinema-excluded-folders.json': '["/Demo/Hidden"]',
@@ -454,6 +521,57 @@ function libraryView(overrides = {}) {
   return run;
 }
 
+test('the poster wall covers both edges and keeps each partial row in the scroll height', () => {
+  const run = libraryView();
+  for (const columns of [3, 4, 5, 6, 7]) {
+    const count = 2003, pitch = 342.375, height = 810;
+    const rows = Math.ceil(count / columns);
+    for (const y of [-1000, 0, 525, 35000, rows * pitch - height, rows * pitch]) {
+      const { start, end, before, extent } = run(`wallRange(${count},${columns},${pitch},${y},${height})`);
+      assert.equal(start % columns, 0);
+      assert(start < end && end <= count && end - start <= 8 * columns);
+      assert(start === 0 || before <= y);
+      assert(end === count || before + Math.ceil((end - start) / columns) * pitch >= y + height);
+      assert.equal(extent, rows * pitch);
+    }
+  }
+});
+
+test('playback updates only one record and one poster, preserving all other history and the resume rail', async () => {
+  const { handlers, player, run, events, storage } = setup();
+  await handlers['add-path']({ path: '/Demo' });
+  const f = run('items.find(f => f.kind === "films")');
+  run(`watchState = Object.fromEntries(Array.from({ length: 2000 }, (_, i) => ['/old/'+i, { completed:true }]))`);
+  const sample = position => player['watch-progress']({ path: f.path, session: 'p', event: 'tick', position, duration: 1200 });
+  sample(100);
+  const first = events.at(-1)[1].changes;
+  sample(106);
+  const [name, payload] = events.at(-1);
+  assert.equal(name, 'watch-delta');
+  assert.deepEqual(Object.keys(payload.changes), [f.path]);
+  assert(JSON.stringify(payload).length < 400);
+  assert.equal(Object.keys(JSON.parse(storage['@data/progress.json'])).length, 2001);
+  const view = libraryView({ document: { addEventListener() {}, getElementById: id =>
+    id === 'continue-list' ? { firstElementChild: { _id: f.path } } : { value: '' } } });
+  view(`items = [${JSON.stringify(f)}]; buildGroups(); watch = ${JSON.stringify(first)};
+    const file = items[0], untouched = watch.other = { completed:true };
+    railChoices.set(file.path, viewingChoice([file]));
+    let resume = 0, poster = 0, full = 0, oldPosition;
+    updateResume = () => resume++;
+    renderContinue = () => full++;
+    wallPosters.set(file.path, () => poster++);
+    wallPosters.set('other', () => { throw Error('unrelated poster') });
+    openedPath = file.path;
+    refreshDetailWatch = previous => oldPosition = previous[file.path].position;`);
+  view(`applyWatchDelta(${JSON.stringify(payload)})`);
+  assert(view('resume === 1 && poster === 1 && !full && oldPosition === 100'));
+  assert(view('watch[file.path].position === 106 && watch.other === untouched'));
+  await handlers['watch-action']({ path: f.path, action: 'unwatched' });
+  assert.equal(events.at(-1)[1].changes[f.path], null);
+  view(`applyWatchDelta(${JSON.stringify(events.at(-1)[1])})`);
+  assert(view('full === 1 && poster === 2 && !watch[file.path] && oldPosition === 106 && watch.other === untouched'));
+});
+
 test('settings show real refresh status, count titles rather than files, and reject empty keys', () => {
   const nodes = {};
   const node = id => nodes[id] ??= {
@@ -467,7 +585,11 @@ test('settings show real refresh status, count titles rather than files, and rej
     run('syncKeyField()');
     assert.equal(node('save-token').disabled, disabled);
   }
+  run('applyProgress({busy:true,checkingIndex:true})');
+  assert.equal(node('progress').textContent, '');
+  assert.match(node('refresh-message').textContent, /正在扫描/);
   run('applyProgress({busy:true,refreshing:true})');
+  assert.match(node('progress').textContent, /正在扫描/);
   assert(node('refresh').disabled);
   assert.match(node('refresh-message').textContent, /正在扫描/);
   run("items.push(...['b','c'].map(path=>({path,kind:'series',mediaKey:'s'}))); buildGroups()");
@@ -1180,7 +1302,9 @@ test('marking earlier episodes keeps the current resume point, dismissal and exi
   await mark();
   sample(4, 520, 'closed');
   await mark();
-  assert.deepEqual(events.map(([name]) => name), ['watch']);
+  assert.deepEqual(events.map(([name]) => name), ['watch-delta']);
+  assert.deepEqual(Object.keys(events[0][1].changes),
+    Array.from(eps.slice(0, 12), ep => ep.path).filter(key => key !== eps[1].path));
   assert.equal(unchanged(), before);
   assert.equal(players.length, 0);
   assert(run('items.slice(0, 12).every(ep => watchState[ep.path]?.completed)'));
@@ -1216,7 +1340,7 @@ test('backfill validates the anchor and respects gaps, duplicates, seasons and e
   assert.equal(events.length, 0);
   await mark('D', 2, 5);
   assert.equal(events.length, 1);
-  assert.deepEqual(Object.keys(events[0][1].watch).sort(), ['/Demo/A', '/Demo/B']);
+  assert.deepEqual(Object.keys(events[0][1].changes).sort(), ['/Demo/A', '/Demo/B']);
   assert.equal(run('Object.keys(watchState).length'), 2);
 });
 

@@ -18,6 +18,7 @@ let roots = [],
   manualMeta = {},
   watch = {};
 let busy = false,
+  checkingIndex = false,
   loadingMeta = false,
   hasKey = false,
   metaProgress = '',
@@ -33,6 +34,7 @@ let openedPath = '',
   searchTimer,
   compactEpisodes = false;
 const groups = new Map();
+const filesByPath = new Map();
 const isSeries = (f) => (f.kind || f.category) === 'series';
 const effective = (f) => ({ ...meta[f.mediaKey], ...manualMeta[f.mediaKey] });
 const pretty = (f) =>
@@ -47,7 +49,9 @@ const seasonOf = (f) => episodeParts(f).season ?? 'unknown';
 const orderOf = (n) => (typeof n === 'number' ? n : Infinity);
 function buildGroups() {
   groups.clear();
+  filesByPath.clear();
   for (const f of items) {
+    filesByPath.set(f.path, f);
     const id = uid(f);
     if (!groups.has(id)) groups.set(id, []);
     groups.get(id).push(f);
@@ -240,7 +244,7 @@ function renderRefresh() {
 }
 function renderStatus() {
   $('errors').textContent = errors.join('\n');
-  $('progress').textContent = busy
+  $('progress').textContent = busy && !checkingIndex
     ? tr('正在扫描文件夹…  ')
     : errors.includes(metaProgress)
       ? ''
@@ -270,27 +274,8 @@ function renderFolders() {
   $('key-state').textContent = hasKey ? tr('密钥已保存在本机') : tr('尚未设置密钥');
   syncKeyField();
 }
-function wallPosition() {
-  const grid = $('grid');
-  const focused = document.activeElement?.closest('#grid .tile');
-  let card = focused || (detailTrigger?.parentNode === grid && detailTrigger);
-  if (!card && window.scrollY && grid.getBoundingClientRect().top < 0)
-    card = [...grid.children].find((item) => item.getBoundingClientRect().bottom > 0);
-  if (!card) return;
-  const index = [...grid.children].indexOf(card);
-  const top = card.getBoundingClientRect().top;
-  const visible = window.scrollY > 0 && top < innerHeight && card.getBoundingClientRect().bottom > 0;
-  return () => {
-    const next = card.isConnected ? card : [...grid.children].find((item) => item._id === card._id)
-      || grid.children[Math.min(index, grid.childElementCount - 1)];
-    if (detailTrigger === card) detailTrigger = next;
-    if (!next) return;
-    if (focused && !next.contains(document.activeElement)) next.focus({ preventScroll: true });
-    if (visible) window.scrollBy(0, next.getBoundingClientRect().top - top);
-  };
-}
 function render(preservePosition = false) {
-  const restore = preservePosition && wallPosition();
+  const anchor = preservePosition && wallPosition();
   renderFolders();
   renderNav();
   renderStatus();
@@ -308,11 +293,9 @@ function render(preservePosition = false) {
   renderActiveFilters(cards.length);
   renderContinue(true, cards);
   $('count').textContent = countLabel(cards.length, 'title', ' 部');
-  wallPosters.clear();
-  syncTiles($('grid'), cards);
   const empty = $('empty');
   empty.hidden = !!cards.length;
-  if (restore) restore();
+  renderWall(cards, anchor);
   if (empty.hidden) return;
   const state = emptyState();
   empty.replaceChildren(el('h2', '', tr(state.title)));

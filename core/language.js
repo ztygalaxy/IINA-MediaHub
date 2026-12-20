@@ -174,7 +174,7 @@ async function libraryReady(data) {
     } catch (_) {}
     setLanguage(languageMode, device);
   } else send();
-  if (roots.length) await scan();
+  if (roots.length) await scan(true);
   else if (iina.file.exists(MISSING_STORE)) checkMissingCache();
 }
 let libraryMenu;

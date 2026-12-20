@@ -19,6 +19,8 @@ function applyProgress(data) {
   metaStep = data.metaStep;
   errors = data.errors || [];
   busy = !!data.busy;
+  checkingIndex = !!data.checkingIndex;
+  if (data.report) report = data.report;
   loadingMeta = !!data.loadingMeta;
   metaProgress = data.metaProgress || '';
   renderStatus();
@@ -145,6 +147,7 @@ function bindSettings() {
 }
 function bindNavigation() {
   loadToolbar();
+  bindWall();
   $('overlay').onclick = (e) => {
     if (e.target === $('overlay')) closeDetail();
   };
@@ -171,6 +174,25 @@ function bindNavigation() {
     clearFilters();
   };
 }
+function applyWatchDelta({ changes }) {
+  // Unchanged paths resolve to the live record. Only the edited paths need
+  // their old values for the detail view and the resume point comparison.
+  const previous = Object.create(watch);
+  const changed = new Set();
+  for (const [path, value] of Object.entries(changes)) {
+    const file = filesByPath.get(path);
+    if (!file) continue;
+    previous[path] = watch[path];
+    if (value === null) delete watch[path];
+    else watch[path] = value;
+    changed.add(uid(file));
+  }
+  if (!changed.size) return;
+  updateContinue(changes, previous);
+  for (const id of changed) wallPosters.get(id)?.();
+  const current = filesByPath.get(openedPath);
+  if (current && changed.has(uid(current))) refreshDetailWatch(previous);
+}
 function connectHost() {
   const refreshSelected = (d, association = false) => {
     if (d.path !== openedPath) return;
@@ -184,6 +206,7 @@ function connectHost() {
   };
   const events = {
     library: applyLibrary,
+    'watch-delta': applyWatchDelta,
     'cinema-prefs': updatePrefs,
     'cinema-art': artResult,
     'detail-cast': showDetailCast,

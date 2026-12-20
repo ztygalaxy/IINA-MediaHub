@@ -10,8 +10,12 @@ function visibleWatch() {
   for (const path in watchState) if (!skipPath(path)) records[path] = watchState[path];
   return records;
 }
-function sendWatch() {
-  post('watch', { watch: visibleWatch() });
+function sendWatch(files) {
+  const changes = {};
+  for (const { path } of files) {
+    if (!skipPath(path)) changes[path] = watchState[path] ?? null;
+  }
+  post('watch-delta', { changes });
 }
 let metaStep;
 function reportMetadataStep(current, total) {
@@ -20,7 +24,7 @@ function reportMetadataStep(current, total) {
   sendProgress();
 }
 function progressInfo() {
-  return { errors, busy, refreshing, loadingMeta, metaProgress,
+  return { errors, busy, checkingIndex, refreshing, loadingMeta, metaProgress,
     metaStep: loadingMeta ? metaStep : null, unavailable: unavailableRoots.size };
 }
 function sendProgress() {

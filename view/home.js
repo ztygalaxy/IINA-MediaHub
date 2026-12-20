@@ -489,7 +489,7 @@ function tile(f, wide, choice, mode) {
   label.title = title;
   card.append(art, label);
   const sub = choice ? caption(f, w) : tagLine(f);
-  if (sub) card.append(el('small', '', sub));
+  if (sub || !wide) card.append(el('small', '', sub));
   return card;
 }
 // Compare the requested artwork separately from _key, which can point to a
@@ -535,6 +535,7 @@ function syncTiles(parent, files, wide = false) {
   });
   for (const card of previous.values()) {
     artObserver?.unobserve(card.firstElementChild);
+    waitingArt.get(card.firstElementChild._key)?.nodes.delete(card.firstElementChild);
     card.remove();
   }
   let cursor = parent.firstElementChild;
@@ -596,6 +597,21 @@ function bindContinueRail() {
     (event.key === 'ArrowRight' ? card.nextElementSibling : card.previousElementSibling)?.focus();
   };
   rail.updateEdges = edges;
+}
+function updateContinue(changes, previous) {
+  if (active !== 'all' || filtersOpen || hasFilters()) return;
+  const paths = Object.keys(changes), path = paths[0];
+  const first = $('continue-list').firstElementChild;
+  const choice = first && railChoices.get(first._id);
+  const before = previous[path], after = watch[path];
+  // The leading title stays in place while the same file keeps playing.
+  if (paths.length === 1 && choice?.source.path === path && choice.target.path === path &&
+      resumable(before) && resumable(after) && !after.dismissed && after.updatedAt >= before.updatedAt) {
+    choice.updatedAt = after.updatedAt;
+    updateResume(first);
+    return;
+  }
+  renderContinue(false, wall.cards);
 }
 function renderContinue(force = false, cards = null) {
   const show = active === 'all' && !filtersOpen && !hasFilters();

@@ -471,6 +471,16 @@
   aspect-ratio: 2/3;
   --poster-inset: clamp(6px, 0.8cqw, 11px);
 }
+#iina-cinema .cin .wall.windowed {
+  align-content: start;
+  overflow-anchor: none;
+}
+#iina-cinema .cin .wall.windowed .tile small:empty {
+  height: 1.4em;
+}
+#iina-cinema .cin .wall:not(.windowed) .tile small:empty {
+  display: none;
+}
 #iina-cinema .cin .wall .poster-badge {
   position: absolute;
   display: inline-flex;

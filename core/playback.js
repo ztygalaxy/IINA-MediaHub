@@ -50,7 +50,7 @@ function updateWatch(sample) {
     dismissed: !!old?.dismissed && event !== 'loaded' && event !== 'playing',
   };
   saveWatch();
-  sendWatch();
+  sendWatch([f]);
   if (capture && allowFrames && previewKey(f)) frameFor(f, previewKey(f))?.catch(() => {});
 }
 // A hot update can leave the old standalone window alive. IINA 1.5.2 traps
@@ -133,11 +133,11 @@ function watchAction({ path, action, season, number }) {
     if (season === undefined) playMedia({ path, restart: true });
     return;
   }
+  let targets = [file];
   if (action === 'dismiss') {
     if (!watchState[path]) return;
     watchState[path].dismissed = true;
   } else {
-    let targets = [file];
     let updatedAt = Date.now();
     if (action === 'watched-before') {
       const anchor = episodeParts(file);
@@ -167,5 +167,5 @@ function watchAction({ path, action, season, number }) {
     }
   }
   saveWatch();
-  sendWatch();
+  sendWatch(targets);
 }

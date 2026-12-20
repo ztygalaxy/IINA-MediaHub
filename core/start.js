@@ -10,6 +10,7 @@ async function reveal({ path }) {
 function startHub() {
   registerController();
   initializeLibrary();
+  restoreIndex();
   win.setFrame(1280, 800);
   requestHiddenTitleBar();
   win.loadFile('library.html');

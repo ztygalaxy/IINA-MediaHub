@@ -302,7 +302,7 @@ function detailPlayback(f, dialog) {
 function refreshDetailWatch(previous) {
   const dialog = $('overlay').querySelector('.modal');
   if (!dialog) return;
-  const f = items.find((x) => x.path === openedPath);
+  const f = filesByPath.get(openedPath);
   if (!f) return;
   const group = groupFor(f);
   const state = (w) => [!!w?.completed, resumable(w) ? Math.ceil((w.duration - w.position) / 60) : 0].join('/');
