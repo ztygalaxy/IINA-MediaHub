@@ -264,8 +264,12 @@ function openDetail(f, { season = null, locate = false } = {}) {
     dialog = el('section', 'modal'),
     head = el('div', 'modal-head'),
     copy = el('div', 'detail-copy');
-  const close = textButton('×', closeDetail, 'detail-close');
-  close.setAttribute('aria-label', tr('关闭详情'));
+  const tools = el('div', 'detail-tools');
+  tools.append(
+    button(tr('编辑资料'), () => showEditor(f, dialog), 'detail-edit', 'edit'),
+    button(tr('在访达中显示'), () => send('reveal', { path: f.path }), 'detail-reveal', 'reveal'),
+    button(tr('关闭详情'), closeDetail, 'detail-close', 'close'),
+  );
   dialog.setAttribute('role', 'dialog');
   dialog.setAttribute('aria-modal', 'true');
   dialog.setAttribute('aria-label', pretty(f));
@@ -278,11 +282,7 @@ function openDetail(f, { season = null, locate = false } = {}) {
     actions = el('div', 'detail-actions'),
     lower = el('section', 'detail-lower');
   cast.hidden = true;
-  actions.append(
-    favorite(f),
-    textButton(tr('✎ 编辑资料'), () => showEditor(f, dialog)),
-    textButton(tr('↗ 在访达中显示'), () => send('reveal', { path: f.path })),
-  );
+  actions.append(favorite(f));
   const desc = el(
     'p',
     'detail-description',
@@ -303,7 +303,7 @@ function openDetail(f, { season = null, locate = false } = {}) {
   const editor = el('div', 'edit-area');
   editor.id = 'detail-editor';
   editor.hidden = true;
-  dialog.append(close, head, editor, lower);
+  dialog.append(tools, head, editor, lower);
   detailPlayback(f, dialog);
   box.replaceChildren(dialog);
   box.hidden = false;

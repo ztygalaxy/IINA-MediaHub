@@ -300,10 +300,11 @@ test('custom categories survive assignment and rename, deletion restores the ori
   assert.equal(run("items.filter(f => f.category === 'series').length"), 2);
 });
 
-function posterLibrary() {
+function libraryView(overrides = {}) {
   const context = vm.createContext({
     window: { addEventListener() {} },
     document: { addEventListener() {}, getElementById: () => ({}) },
+    ...overrides,
   });
   const run = (code) => vm.runInContext(code, context);
   const script = read('library.html').split('<script>')[1].split('</script>')[0];
@@ -311,8 +312,159 @@ function posterLibrary() {
   return run;
 }
 
+function windowGestures({ reducedMotion = false } = {}) {
+  const { handlers, iina } = setup();
+  const frames = [], listeners = {};
+  const queued = new Map();
+  let time = 0, frameId = 0;
+  function tick(ms) {
+    time += ms;
+    const callbacks = [...queued.values()];
+    queued.clear();
+    for (const callback of callbacks) callback(time);
+  }
+  iina.standaloneWindow.setFrame = (...args) => frames.push(args);
+  const bridge = { postMessage: (name, data) => handlers[name](data) };
+  const screen = { width: 1920, height: 1080, availLeft: 64, availTop: 30, availWidth: 1856, availHeight: 1050 };
+  const document = {
+    getElementById: () => ({}),
+    addEventListener: (type, fn) => (listeners[type] = fn),
+    documentElement: { classList: { add() {}, remove() {} } },
+  };
+  const run = libraryView({
+    screen, document, iina: bridge, window: { iina: bridge, addEventListener() {} },
+    innerWidth: 950, innerHeight: 568,
+    matchMedia: (query) => ({ matches: reducedMotion && query === '(prefers-reduced-motion: reduce)' }),
+    performance: { now: () => time },
+    requestAnimationFrame(fn) { queued.set(++frameId, fn); return frameId; },
+    cancelAnimationFrame(id) { queued.delete(id); },
+  });
+  function fire(type, changes = {}, selectors = ['#toolbar']) {
+    const target = {
+      setPointerCapture() {},
+      closest: (query) => query.split(',').some((s) => selectors.includes(s)) ? target : null,
+    };
+    listeners[type]({
+      target, button: 0, isPrimary: true, pointerId: 1, preventDefault() {},
+      clientX: 230, clientY: 46, screenX: 353, screenY: 447, ...changes,
+    });
+  }
+  return { run, frames, fire, document, screen, tick };
+}
+
+test('reduced motion fills and restores immediately, including a display to the left', () => {
+  const { run, frames, fire, screen } = windowGestures({ reducedMotion: true });
+  fire('dblclick');
+  assert.deepEqual(frames.pop(), [1856, 1050, 64, 0]);
+  run('innerWidth = 1856; innerHeight = 1050');
+  fire('dblclick', { screenX: 294, screenY: 76 }, ['.settings-top']);
+  assert.deepEqual(frames.pop(), [950, 568, 123, 111]);
+  screen.availLeft = -1920;
+  screen.availWidth = 1920;
+  screen.availHeight = 980;
+  run('innerWidth = 900; innerHeight = 600');
+  fire('dblclick', { screenX: -1340 }, ['.modal-head']);
+  assert.deepEqual(frames.pop(), [1920, 980, -1920, 70]);
+  run('innerWidth = 1920; innerHeight = 980');
+  fire('dblclick', { screenX: -1690, screenY: 76 });
+  assert.deepEqual(frames.pop(), [900, 600, -1570, 79]);
+});
+
+test('double-click smoothly fills and restores with exact endpoints after delayed frames', () => {
+  const { run, frames, fire, tick } = windowGestures();
+  fire('dblclick');
+  tick(0);
+  assert.equal(frames.length, 0);
+  tick(40);
+  tick(80);
+  tick(180);
+  const [a, b, last] = frames;
+  for (const [index, start, end] of [[0, 950, 1856], [1, 568, 1050], [2, 123, 64], [3, 111, 0]]) {
+    const progress = (frame) => (frame[index] - start) / (end - start);
+    assert.ok(progress(a) > 0 && progress(a) < progress(b) && progress(b) < 1);
+  }
+  assert.deepEqual(last, [1856, 1050, 64, 0]);
+  run('innerWidth = 1856; innerHeight = 1050');
+  fire('dblclick', { screenX: 294, screenY: 76 });
+  tick(100);
+  assert.ok(frames.at(-1)[0] < 1856 && frames.at(-1)[0] > 950);
+  tick(200);
+  assert.deepEqual(frames.at(-1), [950, 568, 123, 111]);
+  tick(300);
+  assert.equal(frames.length, 5);
+});
+
+test('another double-click reverses a fill and a drag takes over without a late resize', () => {
+  const { run, frames, fire, tick } = windowGestures();
+  function atCurrentFrame(type) {
+    const [w, h, x, y] = frames.at(-1);
+    run(`innerWidth = ${w}; innerHeight = ${h}`);
+    fire(type, { screenX: x + 230, screenY: 1080 - y - h + 46 });
+  }
+  fire('dblclick');
+  tick(100);
+  atCurrentFrame('dblclick');
+  tick(60);
+  assert.ok(frames[1][0] < frames[0][0]);
+  tick(240);
+  assert.deepEqual(frames.at(-1), [950, 568, 123, 111]);
+  atCurrentFrame('dblclick');
+  tick(100);
+  atCurrentFrame('pointerdown');
+  const [, h, x, y] = frames.at(-1);
+  fire('pointermove', { clientX: 247, clientY: 59, screenX: x + 247, screenY: 1080 - y - h + 59 });
+  fire('pointerup');
+  tick(400);
+  assert.deepEqual(frames.at(-1), [null, null, x + 17, y - 13]);
+});
+
+test('holding the toolbar until fill completes starts the drag from the new position', () => {
+  const { run, frames, fire, tick } = windowGestures();
+  fire('dblclick');
+  fire('pointerdown');
+  tick(270);
+  run('innerWidth = 1856; innerHeight = 1050');
+  fire('pointermove', { clientX: 306, clientY: 430, screenX: 370, screenY: 460 });
+  fire('pointerup');
+  assert.deepEqual(frames, [[1856, 1050, 64, 0], [null, null, 81, -13]]);
+});
+
+test('window gestures ignore controls, drags, non-primary clicks and full screen', () => {
+  const { fire, frames, document } = windowGestures({ reducedMotion: true });
+  for (const selector of ['button', 'nav', 'input', '#identity', '.cinema-thumb', '.detail-description'])
+    fire('dblclick', {}, ['#toolbar', selector]);
+  fire('dblclick', { button: 2 });
+  fire('dblclick', { clientY: 150 }, ['.modal-head']);
+  fire('dblclick', {}, ['.tile']);
+  document.fullscreenElement = {};
+  fire('dblclick');
+  document.fullscreenElement = null;
+  fire('pointerdown');
+  fire('pointerup');
+  assert.equal(frames.length, 0);
+  fire('pointerdown', { detail: 2 });
+  fire('pointermove', { screenX: 370, screenY: 460 });
+  fire('pointerup');
+  fire('dblclick');
+  assert.deepEqual(frames, [[null, null, 140, 98]]);
+  fire('pointerdown', { detail: 1 });
+  fire('pointerup');
+  fire('dblclick');
+  assert.deepEqual(frames.at(-1), [1856, 1050, 64, 0]);
+});
+
+test('window frame messages require a complete, positive size or coordinates only', () => {
+  const { handlers, iina } = setup();
+  const frames = [];
+  iina.standaloneWindow.setFrame = (...args) => frames.push(args);
+  for (const invalid of [{ width: 1 }, { height: 100 }, { width: 0, height: 50 },
+    { width: '900', height: 500 }, { width: 900, height: -1 }, { x: Infinity }, { y: 1.2 }])
+    handlers['move-window']({ x: 100, y: 150, ...invalid });
+  assert.equal(frames.length, 0);
+});
+
 test('movie posters use actual resume progress even outside Continue Watching', () => {
-  const run = posterLibrary();
+  const run = libraryView();
   run(`items = Array.from({length: 14}, (_, i) => ({ kind: 'films', path: '/m' + i }));
     buildGroups();
     const movie = () => posterState(groupFor(items[0]))`);
@@ -334,7 +486,7 @@ test('movie posters use actual resume progress even outside Continue Watching', 
 });
 
 test('series posters count completions independently of the current episode and playback target', () => {
-  const run = posterLibrary();
+  const run = libraryView();
   run(`items = Array.from({length: 30}, (_, i) => ({
     mediaKey: 'show', kind: 'series', category: 'custom', episodeNumber: i+1, path: 'e'+(i+1)
   }));
@@ -357,7 +509,7 @@ test('series posters count completions independently of the current episode and 
 });
 
 test('episode totals distinguish seasons and unnumbered files but count alternate encodes once', () => {
-  const run = posterLibrary();
+  const run = libraryView();
   run(`items = ['S01E01', 'S01E01', 'S02E01', '', ''].map((episode, i) =>
     ({ kind: 'series', mediaKey: 'A', episode, path: 'f'+i }));
     const show = () => posterState(items);

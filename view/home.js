@@ -45,6 +45,8 @@ Object.assign(paths, {
   options:
     'M4 6h5m4 0h7M4 18h9m4 0h3M4 12h10m4 0h2M9 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M14 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
   filter: 'M3 6h18M6 12h12m-9 6h6',
+  edit: 'M4.3 15.7 16.4 3.6a2 2 0 0 1 2.83 0l1.17 1.17a2 2 0 0 1 0 2.83L8.3 19.7 3 21zM14.6 5.4l4 4',
+  reveal: 'M9 18H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2.5 3H20a2 2 0 0 1 2 2v2.5M19.5 15a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM18.4 17.9l3.1 3.1',
   close: 'm6 6 12 12M18 6 6 18',
   plus: 'M12 4v16M4 12h16',
   refresh: 'M4 10a8 8 0 1 1 2 8M4 4v6h6',
@@ -109,6 +111,7 @@ function loadToolbar() {
     ),
     action(tr('媒体库设置'), openSettings, 'glass round', 'options'),
   );
+  $('settings-close').append(icon('close'));
   $('settings-close').onclick = () => $('settings-window').close();
   $('settings-window').onclick = (e) => {
     if (e.target === $('settings-window')) {

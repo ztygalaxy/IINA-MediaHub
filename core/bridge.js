@@ -44,6 +44,13 @@ function sendSoon() {
     send();
   }, 300);
 }
+function applyWindowFrame(frame) {
+  if (!frame || ![frame.x, frame.y].every((n) => Number.isInteger(n) && Math.abs(n) < 100000)) return;
+  const { width = null, height = null, x, y } = frame;
+  if ((width !== null || height !== null) &&
+      ![width, height].every((n) => Number.isInteger(n) && n > 0 && n < 100000)) return;
+  win.setFrame(width, height, x, y);
+}
 function requestHiddenTitleBar() {
   const chrome = { resizable: true, title: hubTitle(), hideTitleBar: true, fullSizeContentView: true };
   try {

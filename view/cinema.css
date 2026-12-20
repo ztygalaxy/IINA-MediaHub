@@ -340,9 +340,6 @@ body:has(dialog[open]) {
   margin: 0;
   font-size: 24px;
 }
-#settings-close {
-  font-size: 21px;
-}
 .whole {
   grid-column: 1/-1;
 }
@@ -439,7 +436,6 @@ body:has(dialog[open]) {
 .season-pill {
   border-radius: 30px;
 }
-.detail-actions .secondary,
 .season-pill:not(.active),
 .detail-actions .like-btn {
   background: #ffffff20;
@@ -576,6 +572,10 @@ body:has(dialog[open]) {
 @media (max-width: 760px) {
   .modal-head {
     padding: 32px 24px 16px;
+  }
+  .modal-head .eyebrow {
+    padding-right: 120px;
+    overflow-wrap: anywhere;
   }
   .detail-art {
     width: 130px;

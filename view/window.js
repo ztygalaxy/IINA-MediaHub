@@ -141,7 +141,100 @@ window.addEventListener('resize', () => {
 // screen coordinates of the pointer to NSWindow's lower-left frame origin.
 let moveAnchor = null,
   frameToSend = null,
-  moveFrame = 0;
+  moveFrame = 0,
+  dragged = false,
+  fillAnimation = null,
+  restoreFrame = null;
+function isWindowGrip(e) {
+  if (e.button !== 0 || document.fullscreenElement) return false;
+  const control = e.target.closest(
+    'button,input,select,label,textarea,nav,a,summary,#identity,.cinema-thumb,.detail-description,[contenteditable=true]',
+  );
+  if (control) return false;
+  return !!e.target.closest('#toolbar,.settings-top') || (e.clientY < 110 && !!e.target.closest('.modal-head'));
+}
+function windowOrigin(e, left, bottom, screenHeight) {
+  return { x: Math.round(e.screenX - left), y: Math.round(screenHeight - e.screenY - bottom) };
+}
+function stopWindowAnimation() {
+  if (!fillAnimation) return;
+  cancelAnimationFrame(fillAnimation.id);
+  fillAnimation = null;
+}
+function animateWindowFrame(from, to, filling) {
+  stopWindowAnimation();
+  let last = from;
+  function apply(frame) {
+    if (last.x === frame.x && last.y === frame.y && last.width === frame.width && last.height === frame.height)
+      return;
+    last = frame;
+    send('move-window', frame);
+  }
+  const finish = () => {
+    fillAnimation = null;
+    if (!filling) restoreFrame = null;
+    apply(to);
+  };
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return finish();
+
+  // IINA's setFrame is instantaneous. Use elapsed time so a slow layout
+  // skips intermediate frames without extending the transition.
+  const start = performance.now();
+  function step(now) {
+    const t = Math.max(0, now - start) / 250;
+    if (t >= 1) return finish();
+    const eased = 1 - (1 - t) ** 3 * (1 + 3 * t);
+    const mix = (a, b) => Math.round(a + (b - a) * eased);
+    // Round the four edges independently to keep aligned edges stationary.
+    const x = mix(from.x, to.x), y = mix(from.y, to.y);
+    apply({
+      x, y,
+      width: mix(from.x + from.width, to.x + to.width) - x,
+      height: mix(from.y + from.height, to.y + to.height) - y,
+    });
+    fillAnimation.id = requestAnimationFrame(step);
+  }
+  fillAnimation = { filling, id: requestAnimationFrame(step) };
+}
+function toggleWindowFill(e) {
+  if (dragged || !isWindowGrip(e)) return;
+  const area = {
+    x: screen.availLeft,
+    y: screen.height - screen.availTop - screen.availHeight,
+    width: screen.availWidth,
+    height: screen.availHeight,
+  };
+  if (!Object.values(area).every(Number.isFinite) || area.width <= 0 || area.height <= 0) return;
+  // WKWebView can report zero outer dimensions even for a visible window.
+  // Our full-size content view spans the whole frame, including the title bar.
+  const frame = {
+    ...windowOrigin(e, e.clientX, innerHeight - e.clientY, screen.height),
+    width: innerWidth,
+    height: innerHeight,
+  };
+  const filled = Object.keys(area).every((key) => Math.abs(frame[key] - area[key]) <= 1);
+  if (innerWidth >= screen.width && innerHeight >= screen.height && !(filled && restoreFrame)) return;
+  e.preventDefault();
+  // A second double-click reverses from the current size, keeping the original bounds.
+  if (!(fillAnimation?.filling ?? filled)) {
+    if (!fillAnimation) restoreFrame = frame;
+    animateWindowFrame(frame, area, true);
+    return;
+  }
+  // A window opened at the available size has no earlier bounds to restore.
+  const width = Math.min(area.width, restoreFrame?.width ?? Math.round(area.width * 0.8));
+  const height = Math.min(area.height, restoreFrame?.height ?? Math.round(area.height * 0.8));
+  const fit = (value, start, space) =>
+    Math.max(start, Math.min(start + space, value ?? start + Math.round(space / 2)));
+  const target = {
+    width,
+    height,
+    x: fit(restoreFrame?.x, area.x, area.width - width),
+    y: fit(restoreFrame?.y, area.y, area.height - height),
+  };
+  animateWindowFrame(frame, target, false);
+}
+document.addEventListener('dblclick', toggleWindowFill, true);
 function flushMovement() {
   moveFrame = 0;
   if (frameToSend) send('move-window', frameToSend);
@@ -150,21 +243,9 @@ function flushMovement() {
 document.addEventListener(
   'pointerdown',
   (e) => {
-    if (
-      e.button !== 0 ||
-      !e.isPrimary ||
-      e.target.closest(
-        'button,input,select,label,textarea,nav,a,summary,#identity,.cinema-thumb,[contenteditable=true]',
-      )
-    )
-      return;
-    if (
-      !e.target.closest('#toolbar,.settings-top') &&
-      !(e.target.closest('.modal-head') && e.clientY < 110)
-    )
-      return;
-    if (document.fullscreenElement || (innerWidth >= screen.width && innerHeight >= screen.height))
-      return;
+    if (!e.isPrimary || !isWindowGrip(e)) return;
+    if (e.detail !== 2) dragged = false;
+    if (innerWidth >= screen.width && innerHeight >= screen.height) return;
     e.preventDefault();
     e.target.setPointerCapture(e.pointerId);
     moveAnchor = {
@@ -174,6 +255,7 @@ document.addEventListener(
       left: e.clientX,
       bottom: innerHeight - e.clientY,
       height: screen.height,
+      resizing: !!fillAnimation,
     };
   },
   true,
@@ -184,9 +266,16 @@ document.addEventListener(
     const a = moveAnchor;
     if (!a || e.pointerId !== a.id) return;
     if (!a.moving && Math.abs(e.screenX - a.x) + Math.abs(e.screenY - a.y) < 3) return;
+    if (!a.moving && a.resizing) {
+      // The window may have moved between pointerdown and the first drag.
+      stopWindowAnimation();
+      a.left = e.clientX - (e.screenX - a.x);
+      a.bottom = innerHeight - e.clientY + (e.screenY - a.y);
+    }
     a.moving = true;
+    dragged = true;
     document.documentElement.classList.add('window-moving');
-    frameToSend = { x: Math.round(e.screenX - a.left), y: Math.round(a.height - e.screenY - a.bottom) };
+    frameToSend = windowOrigin(e, a.left, a.bottom, a.height);
     if (!moveFrame) moveFrame = requestAnimationFrame(flushMovement);
   },
   true,

@@ -212,6 +212,7 @@ async function cinemaArtwork(data) {
 }
 // IINA's loadFile() clears the window's entire message hub. Bind only after it returns.
 function bindCinemaWindow() {
+  win.onMessage('move-window', applyWindowFrame);
   win.onMessage('cinema-art', cinemaArtwork);
   win.onMessage('movie-gallery', movieGallery);
   win.onMessage('cinema-like', (data) => {

@@ -44,10 +44,6 @@ function registerCards() {
         iina.file.delete('@tmp/' + v.filename);
     }
   } catch (_) {}
-  win.onMessage('move-window', (d) => {
-    if (!d || ![d.x, d.y].every((n) => Number.isInteger(n) && Math.abs(n) < 100000)) return;
-    win.setFrame(null, null, d.x, d.y);
-  });
   win.onMessage('pause-prefs', (d) => {
     cardPrefs = pausePrefs(d);
     saveCinema();

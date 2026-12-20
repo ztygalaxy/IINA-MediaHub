@@ -37,6 +37,8 @@ You need macOS 13 or later and [IINA](https://iina.io/) with plugins enabled. Op
 
 The interface follows your system language by default. You can choose English or Chinese in Settings. The choice also applies to metadata and the pause overlay.
 
+Drag an empty part of the top bar to move the library window. Double-click there to fill the available screen area. Double-click again to restore the previous window size and position.
+
 ## Screenshots
 
 | TV library | Seasons and episodes |
