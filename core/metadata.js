@@ -1,7 +1,7 @@
 async function fetchOne(f) {
   const key = f.mediaKey,
     epoch = languageEpoch;
-  if (!tmdbKey || skipPath(f.path)) return 'skip';
+  if (!tmdbKey || skipPath(f.path) || f.sourceId || folderSource(f.path)) return 'skip';
   const before = meta[key];
   if (before?.needsLocale) await localizeRecord(key, before);
   if (!before) {
@@ -35,13 +35,13 @@ async function fetchOne(f) {
   return before ? 'skip' : 'matched';
 }
 async function enrich(retry = true) {
-  if (busy || loadingMeta || !tmdbKey) return;
+  if (busy || loadingMeta || sourceStep || !tmdbKey) return;
   const epoch = languageEpoch,
     queue = new Map();
   for (const f of items) {
     const k = f.mediaKey,
       rec = meta[k];
-    if (skipPath(f.path) || queue.has(k)) continue;
+    if (f.sourceId || folderSource(f.path) || skipPath(f.path) || queue.has(k)) continue;
     if (!rec && (!planFor(f).length || (!retry && Date.now() - misses[k]?.at < MISS_TTL))) continue;
     if (
       rec &&
@@ -82,7 +82,7 @@ async function searchCandidates({ path, query, request }) {
   const f = indexed(path),
     epoch = languageEpoch;
   query = String(query || '').trim();
-  if (!tmdbKey || !f || !query || query.length > 150 || /[\\/]/.test(query)) {
+  if (!tmdbKey || !f || f.sourceId || folderSource(path) || !query || query.length > 150 || /[\\/]/.test(query)) {
     post('candidates', { path, query, request, results: [], error: tr('请只输入片名。') });
     return;
   }
@@ -102,7 +102,7 @@ async function applyCandidate({ path, id, mediaKey, replaceManual }) {
   const f = indexed(path),
     epoch = languageEpoch;
   const reject = (error) => post('association', { path, ok: false, error });
-  if (!f || (mediaKey !== undefined && f.mediaKey !== mediaKey))
+  if (!f || f.sourceId || folderSource(path) || (mediaKey !== undefined && f.mediaKey !== mediaKey))
     return reject(tr('无法保存修改，请检查影片和分类是否仍在片库中。'));
   if (!Number.isSafeInteger(id) || id <= 0 || !tmdbKey) return reject(tr('TMDB 请求失败'));
   const type = f.kind === 'series' ? 'tv' : 'movie',

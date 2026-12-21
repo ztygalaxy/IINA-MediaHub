@@ -18,6 +18,7 @@ function requestDetailCast(f, dialog, season = null) {
   row._season = season;
   row.hidden = true;
   row.replaceChildren();
+  if (m?.type === 'source') return renderCastPeople(row, { people: m.cast || [] });
   if (!m?.id || !['tv', 'movie'].includes(m.type)) return;
   send('detail-cast', { request: row._request, path: f.path, season });
 }

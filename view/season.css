@@ -260,11 +260,6 @@
     transition: none;
   }
 }
-.movie-gallery {
-  padding-top: 18px;
-  margin-top: 3px;
-  border-top: 1px solid #ffffff18;
-}
 .movie-gallery h3 {
   font-size: 18px;
   line-height: 1.25;

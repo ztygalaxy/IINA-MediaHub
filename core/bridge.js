@@ -20,12 +20,14 @@ function sendWatch(files) {
 let metaStep;
 function reportMetadataStep(current, total) {
   metaStep = { current, total };
-  metaProgress = tr('正在更新资料 ') + current + '/' + total;
   sendProgress();
 }
 function progressInfo() {
-  return { errors, busy, checkingIndex, refreshing, loadingMeta, metaProgress,
-    metaStep: loadingMeta ? metaStep : null, unavailable: unavailableRoots.size };
+  const folderStep = sourceStep?.folder ? sourceStep : null;
+  const step = loadingMeta ? metaStep : folderStep ? null : sourceStep;
+  return { errors, busy, checkingIndex, refreshing, folderStep, loadingMeta: loadingMeta || !!step,
+    metaProgress: step ? tr('正在更新资料 ') + step.current + '/' + step.total : metaProgress,
+    metaStep: step, unavailable: unavailableRoots.size };
 }
 function sendProgress() {
   post('progress', progressInfo());
@@ -33,7 +35,8 @@ function sendProgress() {
 function send() {
   post('library', {
     ...progressInfo(),
-    items,
+    items: sourceRules.length ? items.map(({ sidecar, ...file }) => file) : items,
+    sources: sourceSettings(),
     roots,
     categories,
     excluded,

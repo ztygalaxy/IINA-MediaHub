@@ -10,6 +10,7 @@ async function reveal({ path }) {
 function startHub() {
   registerController();
   initializeLibrary();
+  orderSources();
   restoreIndex();
   win.setFrame(1280, 800);
   requestHiddenTitleBar();
@@ -34,11 +35,16 @@ function startHub() {
     },
     'category-add': (d) => updateCategory('add', d),
     'category-rename': (d) => updateCategory('rename', d),
+    'category-home': (d) => updateCategory('home', d),
     'category-delete': (d) => updateCategory('delete', d),
     'item-category': (d) => updateCategory('assign', d),
     'save-local-meta': (d) => editTitle(d),
     'reset-local-meta': (d) => editTitle(d, true),
     'set-key': setKey,
+    'source-folder': setSourceFolder,
+    'adult-matching': setAdultMatching,
+    'source-review': reviewSourceFolder,
+    'source-match': matchSourceFolder,
     reveal,
     play: playMedia,
     'watch-action': watchAction,

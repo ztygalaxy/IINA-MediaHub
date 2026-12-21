@@ -4,7 +4,7 @@ const indexFile = '@data/library-index.json';
 let savedIndex = null;
 
 function indexScope() {
-  return JSON.stringify([1, roots, excluded, overrides]);
+  return JSON.stringify([1, roots, excluded, overrides, sourceFolders]);
 }
 
 function restoreIndex() {
@@ -22,7 +22,8 @@ function restoreIndex() {
           f.category !== (overrides[f.path] || f.kind) ||
           !['title', 'name', 'year', 'episode', 'mediaKey'].every(k => typeof f[k] === 'string') ||
           !Array.isArray(f.searchHints) || !f.searchHints.every(s => typeof s === 'string') ||
-          f.mediaKey !== mediaKey(f)) return;
+          f.sourceId !== folderSource(f.path) || f.mediaKey !== mediaKey(f) ||
+          (f.sidecar !== undefined && (!f.sourceId || !validSourceData(f.sidecar)))) return;
       seen.add(f.path);
     }
     items = snapshot.items;
@@ -40,7 +41,8 @@ function persistIndex() {
   // Share the live array instead of retaining a second serialized inventory.
   const unchanged = savedIndex?.scope === scope && previous.length === items.length &&
     items.every((f, i) => f.path === previous[i].path && f.root === previous[i].root &&
-      f.mediaKey === previous[i].mediaKey && f.episode === previous[i].episode);
+      f.mediaKey === previous[i].mediaKey && f.episode === previous[i].episode &&
+      (!f.sourceId || JSON.stringify(f.sidecar) === JSON.stringify(previous[i].sidecar)));
   savedIndex = null;
   if (!unchanged && unavailableRoots.size) return false;
   try {

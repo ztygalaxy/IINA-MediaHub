@@ -509,6 +509,57 @@ test('custom categories survive assignment and rename, deletion restores the ori
   assert.equal(run("items.filter(f => f.category === 'series').length"), 2);
 });
 
+test('poster category changes ignore unknown paths and only apply after saving', async () => {
+  const { run, handlers, iina, commands, storage, events } = setup();
+  await handlers['add-path']('/Demo');
+  await handlers['category-add']({ name: 'Travel' });
+  const path = run('items.find(f => f.kind === "films").path');
+  const category = run('categories.at(-1).id');
+  const move = () => handlers['item-category']({ paths: [path, '/Outside.mp4', path], category });
+  const before = commands.length, write = iina.file.write;
+  iina.file.write = () => { throw Error('read-only'); };
+  await move();
+  assert(events.at(-1)[1].errors.length);
+  assert.equal(run('Object.keys(overrides).length'), 0);
+  assert.equal(commands.length, before);
+  iina.file.write = write;
+  await move();
+  assert.deepEqual(JSON.parse(storage['@data/catalog.json']).overrides, { [path]: category });
+  assert.equal(run('items.find(f => f.kind === "films").category'), category);
+  const after = commands.length;
+  await move();
+  assert.equal(commands.length, after);
+});
+
+test('home visibility persists per category across rename and startup without rescanning or mutating files', async () => {
+  const { handlers, run, commands, events, storage, iina } = setup();
+  await handlers['add-path']('/Demo');
+  await handlers['category-add']({ name: 'Personal' });
+  const id = run('categories.at(-1).id');
+  const path = run('items.find(f => f.kind === "films").path');
+  await handlers['save-local-meta']({ path, category: id, title: 'Edited' });
+  await handlers['cinema-like']({ path, liked: true });
+  const before = { ...storage }, count = commands.length;
+  await handlers['category-home']({ id, on: false });
+  await handlers['category-rename']({ id, name: 'New name' });
+  await handlers['category-home']({ id: 'series', on: false });
+  await handlers['category-home']({ id: 'series', on: true });
+  assert.equal(commands.length, count);
+  for (const key of Object.keys(before)) if (key !== '@data/catalog.json') assert.equal(storage[key], before[key]);
+  const restored = setup(storage);
+  assert.equal(restored.run('categories.at(-1).showOnHome'), false);
+  assert.equal(restored.run('categories.at(-1).name'), 'New name');
+  assert.equal(restored.run('categories.find(c=>c.id==="series").showOnHome'), true);
+  assert.equal(restored.run('items.find(f=>f.kind==="films").category'), id);
+  assert(restored.run('cinemaLikes.has(items.find(f=>f.kind==="films").path)'));
+  await handlers['category-home']({ id, on: 'true' });
+  assert.equal(run('categories.at(-1).showOnHome'), false);
+  iina.file.write = () => { throw Error('read-only'); };
+  await handlers['category-home']({ id, on: true });
+  assert.equal(events.at(-1)[1].categories.at(-1).showOnHome, false);
+  assert(events.at(-1)[1].errors.length);
+});
+
 function libraryView(overrides = {}) {
   const context = vm.createContext({
     window: { addEventListener() {} },
@@ -520,6 +571,74 @@ function libraryView(overrides = {}) {
   run(script.slice(0, script.indexOf('const uiLabels = collectLabels()')));
   return run;
 }
+
+test('hidden categories leave Home, search, recommendations and Favorites but retain progress in their own tab', () => {
+  const search = { value: '' };
+  const run = libraryView({ document: { addEventListener() {}, getElementById: () => search } });
+  run(`categories = [{id:'films'}, {id:'private', showOnHome:false}];
+    items = [
+      { path:'a', mediaKey:'a', category:'private', title:'Personal', name:'filename', year:'1985' },
+      { path:'b', mediaKey:'b', category:'films', title:'Public', name:'public', year:'2020' }
+    ];
+    likes.add('a');
+    watch = { a: { position:100, duration:200, updatedAt:50 } };
+    buildGroups()`);
+  assert.equal(run('visibleCards().map(f=>f.path).join()'), 'b');
+  assert.equal(run('watching().length'), 0);
+  assert.equal(run('railPicks(visibleCards(), 1, 4).map(f=>f.path).join()'), 'b');
+  search.value = 'Personal';
+  assert.equal(run('visibleCards().length'), 0);
+  assert.equal(run("active='saved';visibleCards().length"), 0);
+  assert.equal(run("active='private';visibleCards()[0].path"), 'a');
+  assert.equal(run("watchInfo('a').percent"), 50);
+  search.value = '';
+  run("active='all';categories[0].showOnHome=false; buildGroups()");
+  assert.equal(run('emptyState().title'), '首页暂无影片');
+  run('categories[1].showOnHome=true;buildGroups()');
+  assert.equal(run('watching()[0].target.path'), 'a');
+  assert.equal(run("active='saved';visibleCards()[0].path"), 'a');
+});
+
+test('a mixed series never borrows a hidden episode for the poster, search or resume target', () => {
+  const search = { value: '' };
+  const run = libraryView({ document: { addEventListener() {}, getElementById: () => search } });
+  run(`categories=[{id:'series'}, {id:'extra',showOnHome:false}];
+    items=['extra','series'].map((category,i)=>({category, mediaKey:'show', kind:'series', episodeNumber:i+1,
+      path:'e'+i, title:'Show', name:i?'public':'secret'}));
+    watch={e0:{position:45,duration:300,updatedAt:50}};
+    buildGroups()`);
+  assert.equal(run('visibleCards()[0].path'), 'e1');
+  assert.equal(run('watching().length'), 0);
+  assert.equal(run('groupFor(items[1]).length'), 1);
+  search.value = 'secret';
+  assert.equal(run('visibleCards().length'), 0);
+  assert.equal(run("active='series';visibleCards().length"), 0);
+  assert.equal(run("active='extra';visibleCards()[0].path"), 'e0');
+});
+
+test('the home banner uses decoded cover proportions and ignores stale image loads', () => {
+  const run = libraryView();
+  run(`
+    const classes = new Set();
+    const img = { classList: { toggle(name, on) { if (on) classes.add(name); else classes.delete(name); } } };
+    const hero = { isConnected: true, _img: img, dataset: {},
+      classList: { contains: name => name === 'hero', add() {} } };
+    function loadCover(width, height) {
+      img.naturalWidth = width;
+      img.naturalHeight = height;
+      applyArt(hero, { key: hero._key = width + 'x' + height, src: 'mock', source: 'poster' });
+      img.onload();
+      return classes.has('landscape');
+    }
+  `);
+  assert(run('loadCover(1177, 792)'));
+  run('const previousLoad = img.onload');
+  assert(!run('loadCover(500, 750)'));
+  run('img.naturalWidth = 1177; previousLoad()');
+  assert(!run('classes.has("landscape")'));
+  assert(!run('loadCover(600, 600)'));
+  assert(run('loadCover(1920, 1080)'));
+});
 
 test('the poster wall covers both edges and keeps each partial row in the scroll height', () => {
   const run = libraryView();
@@ -1359,9 +1478,9 @@ test('Smart Autoplay is on by default, persisted and sent to every library playe
   const { run, handlers, storage, replies } = setup();
   assert.equal(run('cinemaState().autoNext'), true);
   const page = read('library.html');
-  assert.match(page, /id="auto-next" aria-describedby="auto-next-note" checked/);
-  assert.match(page, /<label for="auto-next">智能追剧<\/label>/);
-  assert.match(page, /id="auto-next-note">[^<]*10 秒[^<]*取消/);
+  assert.match(page, /<h3 id="auto-next-title">智能追剧<\/h3>\s*<label class="launch-row" for="auto-next">/);
+  assert.match(page, /id="auto-next" aria-labelledby="auto-next-title" aria-describedby="auto-next-note" checked/);
+  assert.match(page, /<span id="auto-next-note">[^<]*10 秒[^<]*取消[^<]*<\/span>\s*<\/label>/);
   for (const on of [false, true]) {
     await handlers['auto-next']({ on });
     const [target, name, payload] = replies.at(-1);
@@ -1720,4 +1839,575 @@ test('changing files or closing while an episode lookup is pending never reopens
     assert.equal(t.sent.filter(([k]) => k === 'next-query').length, 1);
     assert(!t.calls.some(([k]) => ['add', 'open', 'advance', 'up-next'].includes(k)));
   }
+});
+
+function sourceFixture(files, storage = {}) {
+  const hub = setup({ '@data/access.json': '{"apiKey":"regular-key"}',
+    '@data/cinema-prefs.json': '{"frames":false}', ...storage });
+  const { iina } = hub;
+  const urls = [];
+  iina.http.get = async url => { urls.push(url); return { statusCode: 404 }; };
+  iina.http.download = async (url, dest) => { urls.push(url); hub.storage[dest] = true; };
+  iina.file.handle = () => ({ readToEnd: () => [255,216,...Array(24).fill(0)], close() {} });
+  iina.utils.chooseFile = async () => '/Private';
+  iina.utils.exec = async () => ({ status: 0, stdout: files.join('\0') + '\0' });
+  return { ...hub, urls };
+}
+
+test('the installed plugin includes ID matching without enabling it for existing folders', async () => {
+  const { run, handlers, urls, events } = sourceFixture(['/Private/ABC-123.mp4'], {
+    '@data/catalog.json': JSON.stringify({ roots: ['/Private'] }),
+    '@data/access.json': '{}',
+  });
+  await handlers.ready();
+  const state = events.filter(([name]) => name === 'library').at(-1)[1];
+  assert.equal(state.sources.adultMatching, false);
+  assert.equal(state.sources.provider, 'jp');
+  assert.equal(run('providers.get("jp").label'), 'R18.dev');
+  assert.equal(state.sources.options, undefined);
+  assert.deepEqual(state.sources.folders, {});
+  assert.equal(state.items[0].sourceId, undefined);
+  assert.equal(run('providers.get("jp").identify("ABC-123")'), 'ABC-123');
+  await handlers['source-match']({ folder: '/Private', codes: ['ABC-123'] });
+  assert.deepEqual(urls, []);
+});
+
+test('Add Folder appends independent adult folders and repeated picks do not duplicate a rule', async () => {
+  const { handlers, storage, urls, iina } = sourceFixture([]);
+  await handlers['adult-matching']({ on: true });
+  for (const dir of ['/Media/A', '/Media/B', '/Media/B']) {
+    iina.utils.chooseFile = async () => dir;
+    await handlers['source-folder']();
+  }
+  const saved = JSON.parse(storage['@data/catalog.json']);
+  assert.deepEqual(saved.sources, { '/Media/A': 'jp', '/Media/B': 'jp' });
+  assert.deepEqual(saved.roots, ['/Media/A', '/Media/B']);
+  assert.deepEqual(urls, []);
+});
+
+test('local NFO and unknown sources stay offline with the built-in online provider present', async () => {
+  const path = '/Private/Local.mp4', nfo = '/Private/Local.nfo';
+  const { handlers, run, events, urls, storage } = sourceFixture([path, nfo, '/Private/image.jpg'], {
+    [nfo]: '<?xml version="1.0"?><movie><title>A &amp; B</title><premiered>2025-02-03</premiered>' +
+      '<plot><![CDATA[Sample <text>]]></plot><genre>Drama</genre><actor><name>Example</name><role>Guest</role></actor>' +
+      '<thumb aspect="poster">image.jpg</thumb></movie>',
+    '/Private/image.jpg': true,
+  });
+  await handlers['source-folder']({ id: 'nfo' });
+  const key = run('items[0].mediaKey');
+  const value = run('displayMeta()[items[0].mediaKey]');
+  assert.equal(value.title, 'A & B');
+  assert.equal(value.year, '2025');
+  assert.equal(value.overview, 'Sample <text>');
+  assert.equal(value.cast[0].role, 'Guest');
+  assert(value.aliases.includes('Example'));
+  assert(!events.find(([k]) => k === 'library')[1].items[0].sidecar);
+  await handlers['cinema-art']({ path, mode: 'poster', id: 1 });
+  assert.match(events.at(-1)[1].src, /^data:image\/jpeg;base64,/);
+  await handlers['save-local-meta']({ path, mediaKey: key, title: 'Curated' });
+  await run('resolveCard(items[0].path, 1000, card => post("test", card), () => true)');
+  assert.equal(events.at(-1)[1].title, 'Curated');
+  assert.equal(events.at(-1)[1].cast[0].name, 'Example');
+  await handlers.enrich();
+  await handlers['search-candidates']({ path, request: 1, query: 'PRIVATE' });
+  await handlers['apply-candidate']({ path, id: 1 });
+  assert.equal(run("outsideFile('/Private/NotIndexed.mp4')"), null);
+  assert.deepEqual(urls, []);
+  const catalog = JSON.parse(storage['@data/catalog.json']);
+  catalog.sources['/Private'] = 'unavailable';
+  storage['@data/catalog.json'] = JSON.stringify(catalog);
+  const next = sourceFixture([path, nfo], storage);
+  await next.handlers.ready();
+  await next.handlers.scan();
+  await next.handlers['source-match']({ folder: '/Private', codes: ['ABC-123'] });
+  assert.equal(next.run('manualMeta[items[0].mediaKey].title'), 'Curated');
+  assert.equal(next.run('sourceCode(items[0])'), '');
+  assert.deepEqual(next.urls, []);
+});
+
+test('NFO rejects entity declarations, malformed XML, remote artwork and ambiguous directory defaults', async () => {
+  const { handlers, run, urls } = sourceFixture(['/Private/a.mp4', '/Private/b.mp4', '/Private/movie.nfo',
+    '/Private/poster.jpg', '/Private/Solo/one.mp4', '/Private/Solo/movie.NFO', '/Private/Solo/poster.jpg'],
+    { '/Private/movie.nfo': '<movie><title>Ambiguous</title></movie>',
+      '/Private/Solo/movie.NFO': '<movie><title>Single</title></movie>' });
+  const parse = xml => run('parseMovieNFO(' + JSON.stringify(xml) + ')');
+  for (const xml of ['<!DOCTYPE movie><movie/>', '<movie><title>x</movie>', '<html/>', '<movie/><movie/>'])
+    assert.equal(parse(xml), null);
+  for (const name of ['/tmp/key.jpg', '../private.jpg', 'https://bad.invalid/a.jpg', '..&#47;x.jpg'])
+    assert.equal(parse('<movie><thumb>' + name + '</thumb></movie>').poster, '');
+  await handlers['source-folder']({ id: 'nfo' });
+  assert.equal(run('items.filter(f=>f.sidecar).length'), 1);
+  assert.equal(run('items.find(f=>f.sidecar).sidecar.poster'), 'poster.jpg');
+  assert.equal(run('items.find(f=>f.sidecar).sidecar.title'), 'Single');
+  assert.deepEqual(urls, []);
+});
+
+test('refresh and offline ID review both filter exclusions, placeholders, nested sources and ambiguous filenames', async () => {
+  const folder = '/Private';
+  const files = ['Personal ABC-123.mkv', 'ABC-123.mp4', 'ＡＢＣ＿４５６.mp4', 'IMG_1234.mp4', 'holiday2025.mov',
+    'Name.S02E03.mp4', 'ABC-001 DEF-002.mp4', 'Nested/DEF-333.mkv', '.ZZZ-888.mp4.icloud', 'Hidden/DEF-999.mp4'];
+  const { handlers, run, urls, iina, events } = sourceFixture(files.map(s => folder + '/' + s), {
+    '@data/cinema-excluded-folders.json': '["/Private/Hidden"]',
+  });
+  await handlers['adult-matching']({ on: true });
+  await handlers['source-folder']();
+  iina.utils.chooseFile = async () => folder + '/Nested';
+  await handlers['source-folder']({ id: 'nfo' });
+  await handlers.scan();
+  assert.deepEqual(urls.splice(0).sort(), ['ABC-123', 'ABC-456'].map(code =>
+    'https://r18.dev/videos/vod/movies/detail/-/dvd_id=' + code + '/json'));
+  await handlers['source-review']({ folder });
+  assert.deepEqual(events.at(-1)[1].codes.sort(), ['ABC-123', 'ABC-456']);
+  assert.deepEqual(urls, []);
+  await handlers['source-match']({ folder, codes: ['ABC-123', 'DEF-333', 'XYZ-999', '/Private/file'] });
+  assert.deepEqual(urls, ['https://r18.dev/videos/vod/movies/detail/-/dvd_id=ABC-123/json']);
+  assert.equal(run('items.every(f => f.kind === "films")'), true);
+});
+
+test('a complete NFO and local poster need no online lookup even with the switch on', async () => {
+  const folder = '/Private', stem = folder + '/ABC-123';
+  const files = [stem + '.mp4', stem + '.nfo', stem + '-poster.jpg'];
+  const { handlers, run, events, urls } = sourceFixture(files, {
+    [files[1]]: '<movie><title>Local</title><actor><name>Local cast</name></actor></movie>',
+    [files[2]]: true,
+  });
+  await handlers['adult-matching']({ on: true });
+  await handlers['source-folder']();
+  await handlers['source-review']({ folder });
+  assert.deepEqual(events.at(-1)[1].codes, []);
+  await handlers['source-match']({ folder, codes: ['ABC-123'] });
+  assert.deepEqual(urls, []);
+  assert.equal(run('sourceRecord(items[0]).cast[0].name'), 'Local cast');
+  assert(run('sourceArtwork(items[0]).src'));
+});
+
+test('two-step API matches only the reviewed ID, merges NFO first and caches approved covers', async () => {
+  const folder = '/Private', path = folder + '/Personal [ABC-123].mp4', nfo = path.replace('.mp4', '.nfo');
+  const { handlers, run, iina, urls, storage } = sourceFixture([path, nfo], {
+    [nfo]: '<movie><title>Local title</title><thumb>https://untrusted.invalid/x.jpg</thumb></movie>',
+    '@data/progress.json': JSON.stringify({ [path]: { position: 40, duration: 120 } }),
+  });
+  iina.http.get = async url => {
+    urls.push(url);
+    if (url.includes('dvd_id=')) return { statusCode: 200, data: { content_id: 'abc00123' } };
+    return { statusCode: 200, data: JSON.stringify({ dvd_id: 'abc-123', title_ja: 'Remote',
+      actresses: [{ name_kanji: 'Actor' }], jacket_full_url: 'https://pics.dmm.co.jp/mock/abc00123.jpg' }) };
+  };
+  await handlers['adult-matching']({ on: true });
+  await handlers['source-folder']();
+  await handlers['cinema-like']({ path, liked: true });
+  await handlers['source-match']({ folder, codes: ['ABC-123'] });
+  assert.deepEqual(urls, [
+    'https://r18.dev/videos/vod/movies/detail/-/dvd_id=ABC-123/json',
+    'https://r18.dev/videos/vod/movies/detail/-/combined=abc00123/json',
+    'https://pics.dmm.co.jp/mock/abc00123.jpg',
+  ]);
+  assert.equal(run('sourceRecord(items[0]).title'), 'Local title');
+  assert.equal(run('sourceRecord(items[0]).cast[0].name'), 'Actor');
+  assert.equal(run('watchState[items[0].path].position'), 40);
+  assert(run('cinemaLikes.has(items[0].path)'));
+  const next = sourceFixture([path, nfo], storage);
+  assert(next.run('sourceArtwork(items[0]).src'));
+  await next.handlers.ready();
+  await next.handlers.scan();
+  assert.deepEqual(next.urls, []);
+  await next.handlers['source-review']({ folder });
+  assert.deepEqual(next.events.at(-1)[1].codes, ['ABC-123']);
+  await next.handlers['source-match']({ folder, codes: ['ABC-123'] });
+  assert.deepEqual(next.urls, [urls[0]]);
+  assert.equal(next.run('sourceRecord(items[0]).cast[0].name'), 'Actor');
+});
+
+test('the adult switch defaults off, persists and keeps opted-in folders separate from TMDB', async () => {
+  const folder = '/Private', path = folder + '/ABC-123.mp4';
+  const files = [path, folder + '/ABC-123.nfo'];
+  const { handlers, storage, events, urls, run } = sourceFixture(files, {
+    '@data/catalog.json': JSON.stringify({ roots: [folder], sources: { [folder]: 'jp' } }),
+    [files[1]]: '<movie><title>Local</title></movie>',
+  });
+  await handlers.ready();
+  await handlers.enrich();
+  await handlers['source-review']({ folder });
+  await handlers['source-match']({ folder, codes: ['ABC-123'] });
+  assert.equal(events.some(([k]) => k === 'source-review'), false);
+  assert.equal(run('sourceRecord(items[0]).title'), 'Local');
+  assert.deepEqual(urls, []);
+  await handlers['adult-matching']({ on: true });
+  const next = sourceFixture(files, storage);
+  await next.handlers.ready();
+  assert.deepEqual(next.urls.splice(0), ['https://r18.dev/videos/vod/movies/detail/-/dvd_id=ABC-123/json']);
+  await next.handlers['source-review']({ folder });
+  assert.deepEqual(next.events.at(-1)[1].codes, ['ABC-123']);
+  await next.handlers['adult-matching']({ on: false });
+  await next.handlers['source-match']({ folder, codes: ['ABC-123'] });
+  await next.handlers.scan();
+  await next.handlers.enrich();
+  const state = JSON.parse(next.storage['@data/catalog.json']);
+  assert.equal(state.adultMatching, false);
+  assert.equal(state.sources[folder], 'jp');
+  assert.deepEqual(next.urls, []);
+});
+
+function automaticSourceFixture(files, storage = {}) {
+  return sourceFixture(files, {
+    '@data/access.json': '{}',
+    '@data/catalog.json': JSON.stringify({ roots: ['/Media'], adultMatching: true,
+      sources: { '/Media/A': 'jp', '/Media/B': 'jp', '/Media/A/Local': 'nfo' } }),
+    ...storage,
+  });
+}
+
+test('manual review rescans only the selected rule, reads new sidecars and presents new IDs first', async () => {
+  const folder = '/Media/A', files = ['/Media/A/ABC-123.mp4', '/Media/A/OLD-234.mp4',
+    '/Media/B/DEF-456.mkv', '/Media/A/Local/XYZ-345.mp4', '/Media/Other.mov'];
+  const hub = automaticSourceFixture(files, { '@data/cinema-excluded-folders.json': '["/Media/A/Hidden"]' });
+  const { handlers, run, events, urls, iina, storage } = hub;
+  await run('scan()');
+  const find = iina.utils.exec, calls = [];
+  iina.utils.exec = async (cmd, args) => { calls.push([...args]); return find(cmd, args); };
+  files.splice(1);
+  files.push('/Media/A/New/ZZZ-789.mkv', '/Media/A/Hidden/BAD-222.mp4', '/Media/A/Local/DEF-333.mp4',
+    '/Media/A/NEW-555.mp4', '/Media/A/NEW-555.nfo', '/Media/A/NEW-555.jpg');
+  storage['/Media/A/NEW-555.nfo'] = '<movie><title>Local</title><actor><name>Cast</name></actor></movie>';
+  events.length = 0;
+  await handlers['source-review']({ folder });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], folder);
+  assert(calls[0].includes('/Media/A/Hidden') && calls[0].includes('/Media/A/Local'));
+  assert.deepEqual(events[0][1].folderStep, { folder, scanning: true });
+  assert.deepEqual(events.at(-1), ['source-review', { folder, codes: ['ZZZ-789', 'ABC-123'] }]);
+  assert.deepEqual(urls, []);
+  assert(run('items.every(f => f.root === "/Media")'));
+  assert(run('items.find(f => f.path.endsWith("NEW-555.mp4")).sidecar.title === "Local"'));
+  const expected = ['/Media/A/ABC-123.mp4', '/Media/A/Local/XYZ-345.mp4', '/Media/A/NEW-555.mp4',
+    '/Media/A/New/ZZZ-789.mkv', '/Media/B/DEF-456.mkv', '/Media/Other.mov'];
+  assert.deepEqual(JSON.parse(storage['@data/library-index.json']).items.map(f => f.path).sort(), expected);
+  await handlers['source-match']({ folder, codes: ['ZZZ-789', 'OLD-234', 'DEF-456', 'ABC-123'] });
+  assert.deepEqual(urls, ['ZZZ-789', 'ABC-123'].map(code =>
+    'https://r18.dev/videos/vod/movies/detail/-/dvd_id=' + code + '/json'));
+});
+
+test('manual review finds the first video in an initially empty library and clears its warning', async () => {
+  const files = [];
+  const { run, handlers, events, urls } = automaticSourceFixture(files);
+  await run('scan()');
+  assert(run('errors.length === 1'));
+  files.push('/Media/B/FIL-987.mp4');
+  await handlers['source-review']({ folder: '/Media/B' });
+  assert(run('errors.length === 0 && items.length === 1'));
+  assert.deepEqual(events.at(-1)[1].codes, ['FIL-987']);
+  assert.deepEqual(urls, []);
+});
+
+test('an incomplete or cancelled manual scan keeps the last inventory without offering stale IDs', async () => {
+  const folder = '/Media/A';
+  const { run, handlers, iina, events, urls, storage } = automaticSourceFixture(['/Media/A/ABC-123.mp4']);
+  await run('scan()');
+  const snapshot = storage['@data/library-index.json'];
+  for (const action of ['partial', 'throw', 'cancel']) {
+    events.length = 0;
+    iina.utils.exec = async () => {
+      if (action === 'throw') throw Error('offline');
+      if (action === 'cancel') {
+        await handlers['adult-matching']({ on: false });
+        await handlers['adult-matching']({ on: true });
+      }
+      return { status: action === 'partial' ? 1 : 0, stdout: '/Media/A/DEF-456.mp4\0' };
+    };
+    await handlers['source-review']({ folder });
+    assert.equal(storage['@data/library-index.json'], snapshot);
+    assert(run('!sourceStep && items.length === 1 && items[0].path === "/Media/A/ABC-123.mp4"'));
+    assert(!events.some(([k]) => k === 'source-review'));
+    assert.equal(events.some(([k, v]) => k === 'source-result' && v.folder === folder && v.scanFailed),
+      action !== 'cancel');
+    assert.deepEqual(urls, []);
+  }
+});
+
+test('manual lookups keep progress and partial failures with the folder even during library updates', async () => {
+  const folder = '/Media/B', codes = ['ABC-123', 'DEF-456'];
+  const { handlers, run, events, iina } = automaticSourceFixture(codes.map(code => folder + '/' + code + '.mp4'));
+  await run('scan()');
+  events.length = 0;
+  iina.http.get = async url => {
+    run('send()');
+    if (url.includes('DEF-456')) throw Error('offline');
+    return { statusCode: 200, data: { content_id: 'abc00123', dvd_id: 'ABC-123', title_en: 'Example' } };
+  };
+  await handlers['source-review']({ folder });
+  await handlers['source-match']({ folder, codes });
+  const updates = events.filter(([k]) => k === 'progress' || k === 'library').map(([, v]) => v);
+  assert(updates.every(p => !p.busy && !p.refreshing && !p.loadingMeta && !p.metaStep && !p.metaProgress));
+  assert.deepEqual(updates.filter(p => p.folderStep && !p.items).map(p => p.folderStep),
+    [{ folder, scanning: true }, { folder, current: 1, total: 2 }, { folder, current: 2, total: 2 }]);
+  assert(updates.some(p => p.items && p.folderStep?.folder === folder));
+  assert(!updates.at(-1).folderStep);
+  assert(!events.some(([k]) => k === 'source-note'));
+  assert.deepEqual(events.at(-1), ['source-result', { folder, matched: 1, total: 2, failed: 1 }]);
+});
+
+test('startup checks the live inventory without a TMDB key, de-duplicates IDs and refresh finds new files', async () => {
+  const files = ['/Media/A/Secret ABC-123.mp4', '/Media/B/ABC-123.mkv', '/Media/B/IMG_1234.mp4',
+    '/Media/A/Local/NOX-111.mp4', '/Media/A/.TMP-456.mp4.icloud', '/Media/Normal/XYZ-999.mp4'];
+  const { handlers, run, iina, events, urls, storage } = automaticSourceFixture(files);
+  iina.http.get = async url => {
+    urls.push(url);
+    if (url.includes('dvd_id=')) return { statusCode: 200, data: { content_id: 'abc00123' } };
+    return { statusCode: 200, data: { dvd_id: 'ABC-123', title_en: 'Found', actresses: [{ name_romaji: 'Cast' }],
+      jacket_full_url: 'https://pics.dmm.co.jp/mock/abc00123.jpg' } };
+  };
+  await handlers.ready();
+  assert.deepEqual(urls.splice(0), [
+    'https://r18.dev/videos/vod/movies/detail/-/dvd_id=ABC-123/json',
+    'https://r18.dev/videos/vod/movies/detail/-/combined=abc00123/json',
+    'https://pics.dmm.co.jp/mock/abc00123.jpg',
+  ]);
+  assert.equal(run('items.filter(f => f.sourceId && sourceRecord(f).title === "Found").length'), 2);
+  assert.equal(events.some(([k]) => k === 'source-review'), false);
+  files.push('/Media/B/Another DEF-456.mkv');
+  iina.http.get = async url => { urls.push(url); return { statusCode: 404 }; };
+  events.length = 0;
+  await handlers.scan();
+  assert.deepEqual(urls.splice(0), ['https://r18.dev/videos/vod/movies/detail/-/dvd_id=DEF-456/json']);
+  const steps = events.filter(([k]) => k === 'progress').map(([, v]) => v);
+  assert(steps.some(p => p.refreshing && p.loadingMeta && p.metaStep?.total === 1));
+  assert(steps.every(p => !p.folderStep));
+  assert(!steps.at(-1).refreshing && !steps.at(-1).loadingMeta);
+  delete storage[run('sourceCover("jp:ABC-123")')];
+  await handlers.ready();
+  assert.deepEqual(urls, ['https://r18.dev/videos/vod/movies/detail/-/dvd_id=ABC-123/json']);
+});
+
+test('startup honors the 14-day miss cache, refresh retries misses and outages do not become misses', async () => {
+  const files = ['/Media/A/ABC-123.mp4'];
+  const first = automaticSourceFixture(files);
+  await first.handlers.ready();
+  assert.equal(first.urls.length, 1);
+  const warm = automaticSourceFixture(files, first.storage);
+  await warm.handlers.ready();
+  assert.deepEqual(warm.urls, []);
+  await warm.handlers.scan();
+  assert.deepEqual(warm.urls, first.urls);
+  warm.run('sourceCache["jp:ABC-123"].missedAt -= 14 * day');
+  await warm.handlers.ready();
+  assert.equal(warm.urls.length, 2);
+  const outage = automaticSourceFixture(files);
+  outage.iina.http.get = async () => ({ statusCode: 503 });
+  await outage.handlers.ready();
+  assert.equal(outage.storage['@data/provider-titles.json'], undefined);
+  const recovered = automaticSourceFixture(files, outage.storage);
+  await recovered.handlers.ready();
+  assert.deepEqual(recovered.urls, first.urls);
+});
+
+test('offline drives, disabled matching and stale snapshots do not authorize automatic lookups', async () => {
+  const files = ['/Media/A/ABC-123.mp4'];
+  const { run, handlers, storage } = automaticSourceFixture(files);
+  await run('scan()');
+  const offline = automaticSourceFixture(files, storage);
+  offline.iina.utils.exec = async () => ({ status: 1, stdout: '' });
+  await offline.handlers.ready();
+  await offline.handlers.scan();
+  assert.equal(offline.run('items.length'), 1);
+  assert.deepEqual(offline.urls, []);
+  const changed = automaticSourceFixture(['/Media/Normal/new.mp4'], storage);
+  await changed.handlers.ready();
+  assert.deepEqual(changed.urls, []);
+  await handlers['adult-matching']({ on: false });
+  const disabled = automaticSourceFixture(files, storage);
+  await disabled.handlers.ready();
+  await disabled.handlers.scan();
+  assert.deepEqual(disabled.urls, []);
+});
+
+test('automatic matching is cancelled if the switch changes during a scan or a pending request', async () => {
+  const files = ['/Media/A/ABC-123.mp4', '/Media/A/ABC-456.mp4'];
+  const { iina, handlers, urls, storage } = automaticSourceFixture(files);
+  const scan = iina.utils.exec;
+  const toggle = async () => {
+    await handlers['adult-matching']({ on: false });
+    await handlers['adult-matching']({ on: true });
+  };
+  iina.utils.exec = async (...args) => { await toggle(); return scan(...args); };
+  await handlers.ready();
+  assert.deepEqual(urls, []);
+  iina.utils.exec = scan;
+  iina.http.get = async url => {
+    urls.push(url);
+    await toggle();
+    return { statusCode: 200, data: { content_id: 'abc00123' } };
+  };
+  await handlers.scan();
+  assert.equal(urls.length, 1);
+  assert.equal(storage['@data/provider-titles.json'], undefined);
+});
+
+test('a full batch of prior misses cannot crowd out new IDs on refresh', async () => {
+  const files = Array.from({ length: 160 }, (_, i) => '/Media/A/ABC-' + (100 + i) + '.mp4');
+  const { handlers, urls } = automaticSourceFixture(files);
+  await handlers.ready();
+  assert.equal(urls.splice(0).length, 160);
+  files.push('/Media/B/ZZZ-999.mp4');
+  await handlers.scan();
+  assert.equal(urls.length, 160);
+  assert.match(urls[0], /dvd_id=ZZZ-999/);
+});
+
+test('the adult switch cancels stale folder picks and fails closed on a write error', async () => {
+  const { handlers, iina, run, urls } = sourceFixture(['/Private/ABC-123.mp4']);
+  let picks = 0;
+  iina.utils.chooseFile = async () => {
+    picks++;
+    await handlers['adult-matching']({ on: false });
+    await handlers['adult-matching']({ on: true });
+    return '/Private';
+  };
+  await handlers['source-folder']();
+  assert.equal(picks, 0);
+  await handlers['adult-matching']({ on: true });
+  await handlers['source-folder']();
+  assert.equal(picks, 1);
+  assert.equal(run('sourceFolders["/Private"]'), undefined);
+  await handlers['adult-matching']({ on: false });
+  iina.file.write = () => { throw Error('Disk full'); };
+  await handlers['adult-matching']({ on: true });
+  assert.equal(run('adultMatching'), false);
+  assert.deepEqual(urls, []);
+});
+
+test('switching off and back on during lookup cancels the rest of the batch and discards late responses', async () => {
+  const folder = '/Private';
+  for (const stopAt of [1, 2, 3]) {
+    const { handlers, run, urls, iina, storage } = sourceFixture(['/Private/ABC-123.mp4', '/Private/ABC-456.mp4']);
+    await handlers['adult-matching']({ on: true });
+    await handlers['source-folder']();
+    const step = async url => {
+      urls.push(url);
+      if (urls.length === stopAt) {
+        await handlers['adult-matching']({ on: false });
+        await handlers['adult-matching']({ on: true });
+      }
+    };
+    iina.http.get = async url => {
+      await step(url);
+      return { statusCode: 200, data: { content_id: 'abc00123', dvd_id: 'ABC-123', title_ja: 'Late',
+        jacket_full_url: 'https://pics.dmm.co.jp/mock/abc00123.jpg' } };
+    };
+    iina.http.download = async (url, file) => { await step(url); storage[file] = true; };
+    await handlers['source-match']({ folder, codes: ['ABC-123', 'ABC-456'] });
+    assert.equal(urls.length, stopAt);
+    assert.equal(run('sourceSettings().busy'), false);
+    assert.equal(run('sourceRecord(items[0]).title'), 'ABC-123');
+    assert.equal(storage[run('sourceCover("jp:ABC-123")')], undefined);
+    assert.equal(storage['@data/provider-titles.json'], undefined);
+  }
+});
+
+test('R18.dev rejects conflicting IDs, foreign images and does not send lookup errors to the page', async () => {
+  const folder = '/Private', path = folder + '/Confidential ABC-123.mp4';
+  const { handlers, iina, events, run, urls } = sourceFixture([path]);
+  await handlers['adult-matching']({ on: true });
+  await handlers['source-folder']();
+  const item = { dvd_id: 'XYZ-555', content_id: 'abc00123', title_ja: 'Example',
+    actresses: [{ name_kanji: 'Actor' }], jacket_full_url: 'https://example.org/img.jpg' };
+  let error = false;
+  iina.http.get = async url => {
+    urls.push(url);
+    if (error) throw Error(url);
+    return { statusCode: 200, data: url.includes('dvd_id=') ? { content_id: 'abc00123' } : item };
+  };
+  const lookup = () => handlers['source-match']({ folder, codes: ['ABC-123'] });
+  await lookup();
+  assert.equal(run('sourceRecord(items[0]).title'), 'ABC-123');
+  item.dvd_id = 'ABC-123';
+  await lookup();
+  assert.equal(run('sourceRecord(items[0]).cast[0].name'), 'Actor');
+  error = true;
+  await lookup();
+  assert.equal(urls.length, 5);
+  assert(urls.every(url => new URL(url).hostname === 'r18.dev'));
+  assert.doesNotMatch(urls.join(' '), /Confidential|Private|\.mp4|example\.org/);
+  assert.doesNotMatch(JSON.stringify(events), /dvd_id=|combined=/);
+});
+
+test('adding a source preserves movie edits, uses a small pause snapshot and deletes temporary artwork', async () => {
+  const path = '/Private/Sample 2021.mp4', cover = '/Private/Sample 2021.jpg';
+  const { handlers, player, run, storage, urls } = sourceFixture([path, cover], { [cover]: true });
+  await handlers['add-path']('/Private');
+  await handlers['save-local-meta']({ path, title: 'Manual title' });
+  await handlers['source-folder']({ id: 'nfo' });
+  assert.equal(run('manualMeta[items[0].mediaKey].title'), 'Manual title');
+  const id = 'examplecard0001', file = '@tmp/cinema-card-' + id + '.json';
+  player['cinema-lookup']({ id, path, duration: 7200 });
+  assert.equal(JSON.parse(storage[file]).card.title, 'Manual title');
+  assert.doesNotMatch(storage[file], /Private|base64/);
+  assert.match(storage[file + '.cover'], /^data:image\/jpeg;base64,/);
+  player['cinema-clear']({ id });
+  assert(!(file in storage) && !(file + '.cover' in storage));
+  assert.deepEqual(urls, []);
+});
+
+test('excluding a folder during the first request prevents follow-up requests and writes', async () => {
+  const folder = '/Private';
+  const { handlers, iina, urls, run, storage } = sourceFixture(['/Private/ABC-123.mp4', '/Private/ABC-456.mp4']);
+  await handlers['adult-matching']({ on: true });
+  await handlers['source-folder']();
+  iina.http.get = async url => {
+    urls.push(url);
+    run("excludePath('/Private')");
+    return { statusCode: 200, data: { content_id: 'abc00123' } };
+  };
+  await handlers['source-match']({ folder, codes: ['ABC-123', 'ABC-456'] });
+  assert.equal(urls.length, 1);
+  assert.equal(storage['@data/provider-titles.json'], undefined);
+  assert.equal(run('items.length'), 0);
+});
+
+test('an incomplete scan retains source information and malformed cache records cannot break the library', async () => {
+  const path = '/Private/Example.mp4', sidecar = '/Private/Example.nfo';
+  const hub = sourceFixture([path, sidecar], { [sidecar]: '<movie><title>Local</title></movie>' });
+  await hub.handlers['adult-matching']({ on: true });
+  await hub.handlers['source-folder']();
+  hub.iina.utils.exec = async () => ({ status: 1, stdout: '' });
+  await hub.handlers.ready();
+  assert.equal(hub.run('sourceRecord(items[0]).title'), 'Local');
+  const bad = JSON.parse(hub.storage['@data/library-index.json']);
+  bad.items[0].sidecar.cast = 'invalid';
+  hub.storage['@data/library-index.json'] = JSON.stringify(bad);
+  const next = sourceFixture([path, sidecar], hub.storage);
+  assert.equal(next.run('items.length'), 0);
+  await next.handlers.ready();
+  assert.equal(next.run('sourceRecord(items[0]).title'), 'Local');
+});
+
+test('explicit refresh invalidates a replaced local poster even with the same filename', async () => {
+  const path = '/Private/Title.mp4', poster = '/Private/Title.jpg';
+  const { handlers, run, events, iina, urls } = sourceFixture([path, poster], { [poster]: true });
+  await handlers['source-folder']({ id: 'nfo' });
+  const old = run('displayMeta()[items[0].mediaKey].id');
+  await handlers['cinema-art']({ path, id: 1, mode: 'poster' });
+  const image = events.at(-1)[1].src;
+  iina.file.handle = () => ({ readToEnd: () => [137,80,...Array(24).fill(1)], close() {} });
+  await handlers.scan();
+  assert.notEqual(run('displayMeta()[items[0].mediaKey].id'), old);
+  await handlers['cinema-art']({ path, id: 2, mode: 'poster' });
+  assert.notEqual(events.at(-1)[1].src, image);
+  assert.deepEqual(urls, []);
+});
+
+test('the provider cache uses the existing missing-file grace period and keeps the folder rule', async () => {
+  const key = 'jp:ABC-123';
+  const { handlers, run, storage } = sourceFixture(['/Private/ABC-123.mkv']);
+  await handlers['adult-matching']({ on: true });
+  await handlers['source-folder']();
+  const file = run('sourceCover("jp:ABC-123")');
+  storage[file] = true;
+  run('sourceCache["jp:ABC-123"] = {title: "Sample", covered: true}; pruneMissingCache(Date.now())');
+  assert(storage[file]);
+  run('items = []; pruneMissingCache(Date.now()); pruneMissingCache(Date.now() + 13 * day)');
+  assert(storage[file]);
+  run('pruneMissingCache(Date.now() + 15 * day)');
+  assert.equal(storage[file], undefined);
+  assert.equal(JSON.parse(storage['@data/provider-titles.json'])[key], undefined);
+  assert.equal(JSON.parse(storage['@data/catalog.json']).sources['/Private'], 'jp');
 });

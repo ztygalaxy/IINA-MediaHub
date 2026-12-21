@@ -108,6 +108,7 @@ function apparentPath(path) {
   return path.replace(/\.icloud$/i, '').replace(/\/\.([^/]+)$/, '/$1');
 }
 function mediaKey(file) {
+  if (file.sourceId) return sourceMediaKey(file.path);
   const show = (file.kind ?? file.category) === 'series';
   const title = words(file.title).join('-');
   if (title && !file.unidentified)
@@ -123,9 +124,10 @@ function addFile(source, root, seen, output, assignments = overrides) {
     label = apparentPath(path);
   const leaf = path.split('/').pop();
   if (!VIDEO.test(label) || (!icloud && leaf.startsWith('.'))) return false;
-  const detected = guessCategory(label, root),
+  const sourceId = folderSource(path);
+  const detected = sourceId ? 'films' : guessCategory(label, root),
     category = assignments[path] || detected;
-  const kind = ['films', 'series'].includes(category) ? category : detected;
+  const kind = sourceId ? 'films' : ['films', 'series'].includes(category) ? category : detected;
   const file = {
     path,
     root,
@@ -135,6 +137,7 @@ function addFile(source, root, seen, output, assignments = overrides) {
     name: humanize(label.split('/').pop()),
     ...parseVideo(label, kind, root),
   };
+  if (sourceId) file.sourceId = sourceId;
   file.mediaKey = mediaKey(file);
   seen.add(path);
   output.push(file);
@@ -146,15 +149,32 @@ let scanning = null,
   refreshing = false,
   unavailableRoots = new Set();
 async function refreshLibrary() {
-  if (refreshing || loadingMeta) return;
+  if (refreshing || loadingMeta || sourceStep) return;
+  const generation = matchingGeneration;
   refreshing = true;
   try {
-    await scan();
+    // A user can replace a poster without changing its filename.
+    if (sourceRules.length) localCoverRevision++;
+    const scanned = await scan();
+    if (sourceRules.length)
+      for (const job of [...activeCards.values()]) if (folderSource(job.path)) startCard(job);
     await enrich(true);
+    if (scanned) await autoMatchSources(generation, true);
   } finally {
     refreshing = false;
     sendProgress();
   }
+}
+const directoryLimit = 25000;
+const emptyLibraryMessage = '未找到视频，请检查文件格式和 macOS 文件访问权限。';
+function indexDirectory(paths, root, seen, result) {
+  const offset = result.length;
+  for (const file of paths.slice(0, directoryLimit)) addFile(file, root, seen, result);
+  if (sourceRules.length) readSidecars(result.slice(offset), paths);
+}
+function sortInventory(files) {
+  const compare = new Intl.Collator(uiLocale).compare;
+  return files.sort((a, b) => compare(a.title, b.title) || compare(a.name, b.name));
 }
 async function rebuildIndex() {
   const result = [],
@@ -176,8 +196,8 @@ async function rebuildIndex() {
       const paths = String(list.stdout || '')
         .split('\0')
         .filter(Boolean);
-      if (paths.length > 25000) fail(tr('已达到上限　') + 25000);
-      for (const file of paths.slice(0, 25000)) addFile(file, root, seen, result);
+      if (paths.length > directoryLimit) fail(tr('已达到上限　') + directoryLimit);
+      indexDirectory(paths, root, seen, result);
       log(root + ' · ' + paths.length + tr(' 个文件'));
     } catch (error) {
       incomplete.add(root);
@@ -188,17 +208,17 @@ async function rebuildIndex() {
   // A partial find result cannot tell us which files have been removed.
   // Reapply current exclusions and assignments to the last known paths.
   if (incomplete.size) {
-    for (const file of items)
-      if (incomplete.has(file.root)) addFile(file.path, file.root, seen, result);
+    for (const file of items) {
+      if (!incomplete.has(file.root) || !addFile(file.path, file.root, seen, result)) continue;
+      const restored = result[result.length - 1];
+      if (file.sidecar && restored.sourceId === file.sourceId) restored.sidecar = file.sidecar;
+    }
   }
   groupNumberedSeries(result);
-  const compare = new Intl.Collator(uiLocale).compare;
-  items = result
-    .filter((f) => !skipPath(f.path))
-    .sort((a, b) => compare(a.title, b.title) || compare(a.name, b.name));
+  items = sortInventory(result.filter((f) => !skipPath(f.path)));
   unavailableRoots = incomplete;
   if (!items.length && roots.length && !excluded.length && !errors.length)
-    fail(tr('未找到视频，请检查文件格式和 macOS 文件访问权限。'));
+    fail(tr(emptyLibraryMessage));
   checkMissingCache();
   iina.global.postMessage(null, 'auto-next', { on: autoNext });
 }
@@ -218,6 +238,7 @@ function scan(startup = false) {
         await rebuildIndex();
       } while (scanAgain);
       unchanged = persistIndex() && checkingIndex;
+      return true;
     })
     .catch((err) => fail(tr('扫描失败　') + redact(err)))
     .finally(() => {

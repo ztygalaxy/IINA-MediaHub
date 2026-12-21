@@ -24,7 +24,7 @@
       </div>
       <div id="refresh-feedback" hidden>
         <div id="refresh-message" role="status"></div>
-        <progress id="refresh-meter" aria-labelledby="refresh-message" hidden></progress>
+        <progress id="refresh-meter" class="settings-meter" aria-labelledby="refresh-message" hidden></progress>
       </div>
       <div class="excluded-area">
         <div class="row">
@@ -37,8 +37,22 @@
         <div id="excluded-list"></div>
         <button id="exclude-folder" class="secondary">＋ 排除文件夹</button>
       </div>
+      <section id="adult-settings" class="excluded-area" aria-labelledby="adult-title">
+        <h3 id="adult-title">成人内容</h3>
+        <div class="launch-row">
+          <input type="checkbox" role="switch" class="launch-switch" id="adult-matching" aria-describedby="adult-help" />
+          <label for="adult-matching">自动匹配封面和演员</label>
+        </div>
+        <p id="adult-help">启动或刷新片库时，优先读取所选文件夹的本地 NFO 和封面。缺少资料时，只向 R18.dev 发送提取的番号。关闭后保留文件夹和已有资料。</p>
+        <fieldset id="source-controls" disabled>
+          <button id="source-add" class="secondary" aria-describedby="adult-title">＋ 添加文件夹</button>
+          <div id="source-list"></div>
+          <div id="source-preview" hidden></div>
+        </fieldset>
+        <p id="source-note" role="status"></p>
+      </section>
     </section>
-    <section class="settings-card">
+    <section class="settings-card whole">
       <h3>海报与影视资料</h3>
       <p>按片名和年份向 TMDB 查询，视频留在本机。密钥保存在这台 Mac 的插件数据目录中。</p>
       <div class="row settings-key">
@@ -58,14 +72,23 @@
         ><a href="https://www.themoviedb.org/settings/api">申请免费密钥 ↗</a>
       </div>
     </section>
-    <section class="settings-card">
-      <h3>分类管理</h3>
-      <p>新建分类会显示在顶部导航栏。打开影片详情，选择“编辑资料”即可调整所属分类。</p>
+    <section class="settings-card whole">
+      <div class="category-heading">
+        <h3>分类管理</h3>
+        <button class="secondary sm" id="new-category"><span aria-hidden="true">＋</span>新建分类</button>
+      </div>
+      <p>新分类会显示在顶部导航栏。在影片详情中选择“编辑资料”可调整所属分类。</p>
       <div class="row settings-collections">
-        <select id="manage-category" aria-label="选择分类"></select
-        ><button class="secondary sm" id="rename">重命名</button>
-        <button class="secondary sm" id="new-category">新建</button>
+        <select id="manage-category" aria-label="选择分类"></select>
+        <button class="secondary sm" id="rename">重命名</button>
         <button class="secondary sm" id="delete-category">删除</button>
+      </div>
+      <div class="launch-row category-visibility">
+        <input type="checkbox" role="switch" class="launch-switch" id="category-home" aria-describedby="category-home-help" disabled />
+        <div>
+          <label for="category-home">在首页显示</label>
+          <p id="category-home-help">关闭后仅在该分类下显示，收藏和观看进度会保留。</p>
+        </div>
       </div>
     </section>
     <section class="settings-card whole">
@@ -86,11 +109,11 @@
       ><span id="frame-note" role="status"></span>
     </section>
     <section class="settings-card whole">
-      <div class="launch-row">
-        <input type="checkbox" role="switch" class="launch-switch" id="auto-next" aria-describedby="auto-next-note" checked />
-        <label for="auto-next">智能追剧</label>
-      </div>
-      <p id="auto-next-note">从媒体库播放剧集时，最后 10 秒会显示下一集信息，倒计时结束后自动播放。你可以提前播放或取消本次连播。</p>
+      <h3 id="auto-next-title">智能追剧</h3>
+      <label class="launch-row" for="auto-next">
+        <input type="checkbox" role="switch" class="launch-switch" id="auto-next" aria-labelledby="auto-next-title" aria-describedby="auto-next-note" checked />
+        <span id="auto-next-note">从媒体库播放剧集时，最后 10 秒会显示下一集信息，倒计时结束后自动播放。你可以提前播放或取消本次连播。</span>
+      </label>
     </section>
     <section class="settings-card whole pause-controls">
       <h3>暂停时的影片信息</h3>

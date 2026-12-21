@@ -11,9 +11,12 @@ function confirmManualEdits(key, rematch, proceed) {
   }
   const prompt = $('manual-edits');
   if (prompt.open) return;
-  $('manual-heading').textContent = rematch ? tr('重新匹配时保留手动资料？') : tr('恢复 TMDB 资料？');
+  const local = key.startsWith('source:');
+  $('manual-heading').textContent = rematch ? tr('重新匹配时保留手动资料？') :
+    tr(local ? '恢复资料源信息？' : '恢复 TMDB 资料？');
+  prompt.querySelector('[value="replace"]').textContent = tr(local ? '恢复资料源信息' : '使用 TMDB 资料');
   $('manual-fields').replaceChildren(
-    el('span', 'small-note', tr('使用 TMDB 资料将替换以下手动字段')),
+    el('span', 'small-note', tr(local ? '将替换以下手动字段' : '使用 TMDB 资料将替换以下手动字段')),
     el('div', '', labels.join(' · ')),
   );
   prompt.querySelector('[value="cancel"]').hidden = !rematch;
@@ -98,7 +101,7 @@ function showEditor(f, dialog) {
     openDetail(current, { season: selectedSeason });
     $('overlay').querySelector('.detail-edit').focus({ preventScroll: true });
   }
-  const restore = textButton(tr('恢复 TMDB 资料'), () => guardEdits(() =>
+  const restore = textButton(tr(f.sourceId ? '恢复资料源信息' : '恢复 TMDB 资料'), () => guardEdits(() =>
     confirmManualEdits(f.mediaKey, false, (replaceManual) =>
       session.submit('reset-local-meta', { replaceManual }))));
   restore.disabled = !manualMeta[f.mediaKey];
@@ -115,7 +118,9 @@ function showEditor(f, dialog) {
     textButton(tr('取消'), () => guardEdits(cancel)),
     restore,
   );
-  box.append(form, error, actions, el('h3', '', tr('重新匹配 TMDB 影片')));
+  box.append(form, error, actions);
+  if (f.sourceId) return reveal();
+  box.append(el('h3', '', tr('重新匹配 TMDB 影片')));
   const search = el('div', 'row'),
     q = el('input'),
     results = el('div', 'candidates'),

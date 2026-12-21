@@ -39,6 +39,9 @@ function applyArt(node, art) {
   img.onload = () => {
     const ready = () => {
       if (!node.isConnected || node._key !== art.key) return;
+      // A poster can be a landscape cover even when there is no separate backdrop.
+      if (node.classList.contains('hero'))
+        img.classList.toggle('landscape', img.naturalWidth > img.naturalHeight);
       node.dataset.source = art.source;
       node.classList.add('loaded');
       node._ready?.();

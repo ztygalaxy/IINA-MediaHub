@@ -14,7 +14,7 @@ function applyProgress(data) {
     refreshResult = { total: groups.size, added };
     refreshBase = null;
   }
-  if (data.busy || data.loadingMeta) refreshResult = null;
+  if (data.busy || data.loadingMeta || data.folderStep) refreshResult = null;
   unavailable = data.unavailable || 0;
   metaStep = data.metaStep;
   errors = data.errors || [];
@@ -22,6 +22,8 @@ function applyProgress(data) {
   checkingIndex = !!data.checkingIndex;
   if (data.report) report = data.report;
   loadingMeta = !!data.loadingMeta;
+  setSourceBusy(!!data.folderStep);
+  if (data.folderStep) renderSourceMatch(data.folderStep);
   metaProgress = data.metaProgress || '';
   renderStatus();
 }
@@ -61,6 +63,7 @@ function applyLibrary(data) {
   if (!['saved', 'all'].includes(active) && !categories.some((c) => c.id === active)) active = 'all';
   setUILanguage(data.cinema);
   applyPrefs(data.cinema);
+  renderSources(data.sources);
   buildGroups();
   applyProgress(data);
   renderExcluded(data.excluded || []);
@@ -72,7 +75,7 @@ function applyLibrary(data) {
     $('overlay').querySelector('.like-btn')?._favorite();
     if (editorSession) {
       if (f) refreshDetailWatch(previousWatch);
-    } else if (!f) dismissDetail();
+    } else if (!f || !inTab(f)) dismissDetail();
     else if (
       refreshDetailOnNextLibrary ||
       (oldGroup && (oldGroup.length !== groupFor(f).length ||
@@ -86,6 +89,7 @@ function applyLibrary(data) {
   refreshDetailOnNextLibrary = false;
 }
 function bindSettings() {
+  bindSources();
   $('add').onclick = () => send('add');
   $('refresh').onclick = () => {
     $('refresh').disabled = true;
@@ -110,9 +114,17 @@ function bindSettings() {
   $('erase-token').onclick = () => {
     if (confirm(tr('移除已保存的密钥？'))) replaceKey('');
   };
-  const cat = $('manage-category');
-  cat.onchange = () =>
-    ($('delete-category').disabled = !cat.value || ['films', 'series'].includes(cat.value));
+  const cat = $('manage-category'), home = $('category-home');
+  cat.onchange = () => {
+    const category = categories.find(c => c.id === cat.value);
+    $('delete-category').disabled = !category || ['films', 'series'].includes(cat.value);
+    home.disabled = !category;
+    home.checked = !!category && category.showOnHome !== false;
+  };
+  home.onchange = () => {
+    home.disabled = true;
+    send('category-home', { id: cat.value, on: home.checked });
+  };
   $('new-category').onclick = () => {
     const name = prompt(tr('输入新分类名称'));
     if (name) send('category-add', { name });
@@ -148,6 +160,7 @@ function bindSettings() {
 function bindNavigation() {
   loadToolbar();
   bindWall();
+  bindTileMenu();
   $('overlay').onclick = (e) => {
     if (e.target === $('overlay')) closeDetail();
   };
@@ -218,6 +231,10 @@ function connectHost() {
     season: showSeason,
     'season-artwork': (d) => seasonResponse(d, true),
     progress: applyProgress,
+    'source-note': (message) => { $('source-note').textContent = message; },
+    'source-settings': renderSources,
+    'source-result': renderSourceMatch,
+    'source-review': showSourceReview,
     'play-error': (message) => {
       $('play-error-text').textContent = message;
       $('play-error').showModal();

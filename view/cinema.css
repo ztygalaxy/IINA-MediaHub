@@ -169,7 +169,7 @@ body:has(dialog[open]) {
 #feature:empty {
   height: clamp(100px, 9cqw, 150px);
 }
-#iina-cinema .cin .hero[data-source='poster'] > img {
+#iina-cinema .cin .hero[data-source='poster'] > img:not(.landscape) {
   object-fit: contain;
   left: auto;
   right: 6%;
@@ -715,4 +715,65 @@ body:has(dialog[open]) {
   #iina-cinema .cin .hero .switches {
     bottom: 5px;
   }
+}
+
+#source-controls {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+#adult-settings .launch-row {
+  margin-block: 12px;
+}
+#source-list small {
+  display: block;
+  font-size: 12px;
+  color: #b1b3bd;
+  margin-top: 4px;
+}
+#source-list:not(:empty) {
+  margin-top: 14px;
+}
+#source-list .excluded-path, #source-list .row {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#source-list span {
+  flex: 1 1 150px;
+}
+#source-note:empty {
+  display: none;
+}
+#source-preview, .source-feedback {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+.source-feedback {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: #bdc6d6;
+  padding-block: 2px 4px;
+}
+#source-preview p {
+  margin: 0 0 10px;
+}
+#source-preview {
+  overflow-wrap: anywhere;
+  padding: 12px;
+  background: #ffffff08;
+  border-radius: 10px;
+}
+.source-codes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin-block: 12px;
+  overflow-y: auto;
+  max-height: 145px;
+}
+.source-codes button {
+  padding: 5px 10px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }

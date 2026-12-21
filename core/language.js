@@ -162,6 +162,7 @@ function changeLanguage(d) {
   return setLanguage(mode);
 }
 async function libraryReady(data) {
+  const generation = matchingGeneration;
   requestHiddenTitleBar();
   if (data?.locale) {
     // Region and preferred language may differ on macOS. Prefer the first
@@ -174,8 +175,10 @@ async function libraryReady(data) {
     } catch (_) {}
     setLanguage(languageMode, device);
   } else send();
-  if (roots.length) await scan(true);
-  else if (iina.file.exists(MISSING_STORE)) checkMissingCache();
+  if (roots.length) {
+    const scanned = await scan(true);
+    if (scanned && !refreshing) await autoMatchSources(generation);
+  } else if (iina.file.exists(MISSING_STORE)) checkMissingCache();
 }
 let libraryMenu;
 function updateMenu() {

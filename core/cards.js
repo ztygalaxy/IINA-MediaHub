@@ -15,8 +15,8 @@ function forgetCard(id) {
   activeCards.delete(id);
   if (!/^[a-z0-9]{12,40}$/.test(id)) return;
   try {
-    const path = snapshotFile(id);
-    if (iina.file.exists(path)) iina.file.delete(path);
+    for (const path of [snapshotFile(id), snapshotFile(id) + '.cover'])
+      if (iina.file.exists(path)) iina.file.delete(path);
   } catch (_) {}
 }
 function notifyPlayers(existingOnly = false) {
@@ -30,6 +30,15 @@ function startCard(data, existingOnly = false) {
   const current = () => activeCards.get(id) === job;
   function reply(card, blocked = false) {
     if (!current()) return;
+    // The player polls the JSON while paused. Keep large covers out of that loop.
+    if (card?.poster) {
+      const { poster, ...summary } = card;
+      card = summary;
+      try {
+        iina.file.write(snapshotFile(id) + '.cover', poster);
+        card.coverRevision = Date.now();
+      } catch (_) {}
+    }
     iina.file.write(snapshotFile(id), JSON.stringify({ prefs: cardPrefs, card: card || null, blocked }));
   }
   resolveCard(path, Number(duration) || 0, reply, current, existingOnly === true).catch(() => {
@@ -40,7 +49,7 @@ function registerCards() {
   win.onMessage('detail-cast', detailCast);
   try {
     for (const v of iina.file.list('@tmp/', {}) || []) {
-      if (!v.isDir && /^cinema-card-[a-z0-9]{12,40}\.json$/.test(v.filename))
+      if (!v.isDir && /^cinema-card-[a-z0-9]{12,40}\.json(?:\.cover)?$/.test(v.filename))
         iina.file.delete('@tmp/' + v.filename);
     }
   } catch (_) {}
@@ -65,7 +74,7 @@ async function resolveCard(path, duration, reply, current, existingOnly = false)
   if (!f || f.icloud) return reply(null, true);
   const k = f.mediaKey,
     custom = manualMeta[k] || {};
-  let m = meta[k];
+  let m = f.sourceId ? sourceRecord(f) : meta[k];
   if (m?.needsLocale && tmdbKey) {
     try {
       m = (await localizeRecord(k, m)) || m;
@@ -85,6 +94,14 @@ async function resolveCard(path, duration, reply, current, existingOnly = false)
     episodeTitle: '',
     cast: [],
   };
+  if (f.sourceId) {
+    card.cast = m.cast.slice(0, 10);
+    card.poster = sourceArtwork(f)?.src || '';
+    reply(card);
+    if (!card.poster && local && allowFrames && await frameFor(f) && current())
+      reply({ ...card, posterFile: framePath(f) });
+    return;
+  }
   if (!m) {
     if (custom.title || !f.unidentified) reply(card);
     if (!existingOnly)

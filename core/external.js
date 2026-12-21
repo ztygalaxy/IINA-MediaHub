@@ -16,6 +16,7 @@ function safeLookupName(name) {
   );
 }
 function outsideFile(path) {
+  if (folderSource(path) || lockedStores.has(storagePaths.library)) return null;
   const remote = path.startsWith('stream:');
   if (remote) path = '/外部视频/' + path.slice(7);
   if (!path.startsWith('/') || !VIDEO.test(path) || path.length > 4096) return null;
@@ -49,6 +50,7 @@ function outsideFile(path) {
   return f;
 }
 async function lookupCardTitle(f, duration, inside) {
+  if (f.sourceId || folderSource(f.path)) return null;
   const epoch = languageEpoch;
   if (!safeLookupName(f.title) || f.unidentified) return null;
   if (!tmdbKey) return cachedAlias(f) || null;

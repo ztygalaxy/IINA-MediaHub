@@ -22,6 +22,8 @@ let meta = {},
   watchState = {},
   misses = {};
 let overrides = {},
+  sourceFolders = {},
+  adultMatching = false,
   tmdbKey = '',
   metaProgress = '';
 let busy = false,
@@ -110,7 +112,9 @@ function initializeLibrary() {
       (d.categories === undefined ||
         (Array.isArray(d.categories) &&
           d.categories.every((c) => typeof c?.name === 'string' && typeof c.id === 'string'))) &&
-      (d.overrides === undefined || isPlainObject(d.overrides)),
+      (d.overrides === undefined || isPlainObject(d.overrides)) &&
+      (d.sources === undefined || (isPlainObject(d.sources) &&
+        Object.entries(d.sources).every(([p, id]) => folderPath(p) === p && p && typeof id === 'string' && id))),
   );
   const locations = state?.roots || [];
   roots = Array.from(new Set(locations.map(norm).map(folderPath).filter(Boolean)));
@@ -122,6 +126,8 @@ function initializeLibrary() {
     if (!categories.some((c) => c.id === id)) categories.push({ id, name, kind });
   }
   overrides = state?.overrides || {};
+  sourceFolders = state?.sources || {};
+  adultMatching = state?.adultMatching === true;
   manualMeta = readJSON(storagePaths.edits, {}, recordMap);
   watchState = readJSON(storagePaths.watch, {}, recordMap);
   for (const progress of Object.values(watchState)) {
@@ -132,7 +138,7 @@ function initializeLibrary() {
   loadLocalizedStores();
 }
 function save(assignments = overrides) {
-  return writeJSON(storagePaths.library, { categories, roots, overrides: assignments });
+  return writeJSON(storagePaths.library, { categories, roots, overrides: assignments, sources: sourceFolders, adultMatching });
 }
 function saveSeasons() {
   return writeJSON(SEASON_STORE, seasonMeta);

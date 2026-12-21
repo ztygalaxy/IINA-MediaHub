@@ -1,7 +1,7 @@
 {
   "name": "IINA-MediaHub",
   "identifier": "top.tyzhang.plugin.iinamediahub",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "ghVersion": 2,
   "author": {
     "name": "ztygalaxy",
@@ -23,7 +23,11 @@
   "allowedDomains": [
     "api.themoviedb.org",
     "image.tmdb.org",
-    "www.themoviedb.org"
+    "www.themoviedb.org",
+    "r18.dev",
+    "pics.dmm.co.jp",
+    "pics.dmm.com",
+    "awsimgsrc.dmm.co.jp"
   ],
   "localized": {
     "zh": {

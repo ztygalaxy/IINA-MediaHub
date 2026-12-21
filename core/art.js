@@ -22,6 +22,9 @@ function displayMeta() {
     const seasonEnds = value.type === 'tv' && limits.get(String(value.id));
     if (seasonEnds) display[key] = { ...value, seasonEnds };
   }
+  if (sourceRules.length) {
+    for (const f of items) if (f.sourceId && !skipPath(f.path)) display[f.mediaKey] = sourceRecord(f);
+  }
   return display;
 }
 const cinemaStore = '@data/cinema-prefs.json';
@@ -187,9 +190,9 @@ async function cinemaArtwork(data) {
           if (!art) art = await episodeArt(f, m);
         }
         if (epoch !== languageEpoch) return;
-        if (!art && data.mode !== 'frame') art = await tmdbArt(m, wide);
+        if (!art && data.mode !== 'frame') art = f.sourceId ? sourceArtwork(f) : await tmdbArt(m, wide);
         if (!art) art = await frameFor(f);
-        if (!art && data.mode !== 'frame') art = await tmdbArt(m, !wide);
+        if (!art && !f.sourceId && data.mode !== 'frame') art = await tmdbArt(m, !wide);
       }
     }
   } catch (_) {

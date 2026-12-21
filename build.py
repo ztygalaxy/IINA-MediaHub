@@ -12,10 +12,11 @@ ROOT = Path(__file__).resolve().parent
 DIST = ROOT / 'dist'
 CONFIG = json.loads((ROOT / 'Info.json').read_text())
 BUNDLE = CONFIG['identifier'] + '.iinaplugin'
-GLOBAL = ('storage language bridge folders series indexer index-cache tmdb matching translations '
+PROVIDERS = ('jp',)
+GLOBAL = ('storage language bridge folders series indexer index-cache nfo sources tmdb matching translations '
           'metadata retention art stills gallery seasons external credits previews cards playback startup edits start')
-VIEW = 'language catalog art home wall scenes cast versions details editor window events'
-STYLES = 'base design cinema season drag credits detail-cast language'
+VIEW = 'language catalog art home wall scenes cast versions details editor window sources tile-menu events'
+STYLES = 'base design cinema season drag credits detail-cast language tile-menu'
 
 
 def source(path):
@@ -39,8 +40,19 @@ def page(body, styles, script):
             f'<body>{body}<script>{script}</script></body></html>\n')
 
 
+def provider_module(name):
+    folder = f'providers/{name}'
+    spec = json.loads(source(folder + '/manifest.json'))
+    for host in spec['domains'] + spec.get('images', []):
+        if not re.fullmatch(r'[a-z0-9.-]+', host) or host not in CONFIG['allowedDomains']:
+            raise ValueError(f'Undeclared domain for {name}: {host}')
+    script = source(folder + '/provider.js')
+    return f'[{json.dumps(name)}, {{...{json.dumps(spec)}, ...({script})}}]'
+
+
 def assemble(out):
     out.mkdir()
+    modules = [provider_module(name) for name in PROVIDERS]
     shutil.copyfile(ROOT / 'Info.json', out / 'Info.json')
     for name in ('third-party-LICENSE', 'mpv-LICENSE'):
         shutil.copyfile(ROOT / 'notices' / name, out / name)
@@ -60,6 +72,7 @@ def assemble(out):
         raise ValueError('Project repository does not match the manifest')
     capture = '~/Library/Application Support/com.colliderli.iina/plugins/' + BUNDLE + '/capture.rb'
     constants = f'const publicLinks={json.dumps(links)}, frameScript={json.dumps(capture)};\n'
+    constants += 'const providers = new Map([' + ','.join(modules) + ']);\n'
     locale = 'const EN=' + source('shared/en.json') + ';\n' + join('shared', 'locale episodes')
     images = join('shared', 'image-encoding image')
     scripts = {'global.js': constants + locale + images + join('core', GLOBAL),
@@ -75,7 +88,7 @@ def assemble(out):
 
 
 def build():
-    DIST.mkdir(exist_ok=True)
+    DIST.mkdir(parents=True, exist_ok=True)
     archive = f'{CONFIG["name"]}-{CONFIG["version"]}.iinaplgz'
     with tempfile.TemporaryDirectory(dir=DIST) as temp:
         package = Path(temp) / BUNDLE

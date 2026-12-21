@@ -76,12 +76,14 @@ function pruneMissingCache(now) {
   const listing = iina.file.list('@data/', {});
   if (!Array.isArray(listing)) return;
   const keys = new Set(),
+    providerKeys = new Set(),
     files = new Set(),
     ids = new Set(),
     images = new Set();
   function keep(f) {
     if (f) {
       keys.add(f.mediaKey);
+      if (f.sourceId) providerKeys.add(sourceCacheKey(f));
       files.add(cacheTag(f.path));
     }
   }
@@ -129,6 +131,26 @@ function pruneMissingCache(now) {
     drop(store.miss, false, store.active ? saveMisses : () => writeJSON(otherMisses, store.miss));
     drop(store.seasons, true, store.active ? saveSeasons : () => writeJSON(otherSeasons, store.seasons));
   }
+  let removedTitles = 0;
+  for (const key of Object.keys(sourceCache)) {
+    if (!providers.has(key.split(':')[0]) || providerKeys.has(key)) continue;
+    const token = 'provider:' + cacheTag(key);
+    if (!expired(token)) continue;
+    const file = sourceCover(key);
+    try {
+      if (iina.file.exists(file)) iina.file.delete(file);
+      if (iina.file.exists(file)) throw Error();
+      delete sourceCache[key];
+      removedTitles++;
+    } catch (_) {
+      pending[token] = previous[token];
+      due = Math.min(due, now + day);
+    }
+  }
+  if (removedTitles) {
+    writeJSON(sourceCacheFile, sourceCache);
+    changes += removedTitles;
+  }
   for (const entry of listing) {
     if (entry.isDir || typeof entry.filename !== 'string') continue;
     const name = entry.filename,
@@ -151,7 +173,7 @@ function pruneMissingCache(now) {
 // The regular scan skips excluded folders and coalesces concurrent requests.
 if (typeof setInterval === 'function')
   setInterval(() => {
-    if (Date.now() < nextCacheCheck || scanning || loadingMeta) return;
+    if (Date.now() < nextCacheCheck || scanning || loadingMeta || sourceStep) return;
     nextCacheCheck = Date.now() + 86400000;
     scan().catch(() => {});
   }, 3600000);

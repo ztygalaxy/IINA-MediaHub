@@ -15,6 +15,7 @@ python3 -m unittest discover -s tests -p 'test_*.py'
 ## 代码分工
 
 - `core/` 在 IINA 全局环境运行，管理片库索引、资料匹配、播放进度、持久化和窗口消息。
+- `core/nfo.js` 读取同目录电影资料。`core/sources.js` 负责文件夹规则、编号预览、请求和缓存。所有构建使用 `build.py` 的 `PROVIDERS` 清单。新增资料源时在 `providers/` 下实现模块，并在根目录 `Info.json` 中声明所需域名。构建时校验模块权限。详见[资料源设置](../providers/README.md#简体中文)。
 - `player/` 处理单个播放器的会话、续播和暂停信息。切换视频时应检查会话是否仍然有效。
 - `view/` 包含媒体库窗口、资料编辑器和 IINA 插件偏好设置。页面通过消息请求宿主执行文件操作。
 - `view/iina.png` 是 IINA 1.5.2 应用图标中原始的 128 × 128 PNG，取自 `IINA.app/Contents/Resources/iina.icns`。构建时将图标嵌入 `library.html`，左上角的首页按钮可离线显示。

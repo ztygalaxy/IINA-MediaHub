@@ -35,6 +35,7 @@ let openedPath = '',
   compactEpisodes = false;
 const groups = new Map();
 const filesByPath = new Map();
+const hiddenCategories = new Set();
 const isSeries = (f) => (f.kind || f.category) === 'series';
 const effective = (f) => ({ ...meta[f.mediaKey], ...manualMeta[f.mediaKey] });
 const pretty = (f) =>
@@ -50,6 +51,8 @@ const orderOf = (n) => (typeof n === 'number' ? n : Infinity);
 function buildGroups() {
   groups.clear();
   filesByPath.clear();
+  hiddenCategories.clear();
+  for (const c of categories) if (c.showOnHome === false) hiddenCategories.add(c.id);
   for (const f of items) {
     filesByPath.set(f.path, f);
     const id = uid(f);
@@ -64,7 +67,15 @@ function buildGroups() {
         a.path.localeCompare(b.path, uiLocale, { numeric: true }),
     );
 }
-const groupFor = (f) => groups.get(uid(f)) || [f];
+function inTab(f) {
+  return active === 'all' || active === 'saved' ? !hiddenCategories.has(f.category) : f.category === active;
+}
+// Filter before picking the representative, resume target or version of a mixed series.
+function tabGroup(group) {
+  if (!hiddenCategories.size && (active === 'all' || active === 'saved')) return group;
+  return group.every(inTab) ? group : group.filter(inTab);
+}
+const groupFor = (f) => tabGroup(groups.get(uid(f)) || [f]);
 function viewingChoice(group, history = watch) {
   return continueChoice(group, history, meta[group[0]?.mediaKey]?.seasonEnds);
 }
@@ -144,9 +155,12 @@ function tagLine(f) {
     .filter(Boolean)
     .join(' · ');
 }
-function inCollection(id, group) {
-  if (active === 'saved') return likes.has(id);
-  return active === 'all' || group.some((x) => x.category === active);
+function* collectionGroups() {
+  for (const [id, files] of groups) {
+    if (active === 'saved' && !likes.has(id)) continue;
+    const group = tabGroup(files);
+    if (group.length) yield group;
+  }
 }
 function hasFilters() {
   return !!$('search').value.trim() || decadeFilter !== 'all';
@@ -154,8 +168,7 @@ function hasFilters() {
 function visibleCards() {
   const needle = $('search').value.trim().normalize('NFKC').toLowerCase(),
     cards = [];
-  for (const [id, group] of groups) {
-    if (!inCollection(id, group)) continue;
+  for (const group of collectionGroups()) {
     const f = firstPlayable(group);
     const year = Number(releaseYear(f));
     if (decadeFilter !== 'all' && Math.floor(year / 10) * 10 !== Number(decadeFilter)) continue;
@@ -222,7 +235,7 @@ function renderRefresh() {
     ? tr('部分文件夹无法访问。已保留上次的记录，请检查磁盘连接和访问权限后重试。')
     : errors[0] || metaProgress;
   const retry = !running && !!warning;
-  $('refresh').disabled = running || !roots.length;
+  $('refresh').disabled = running || matchingSource || !roots.length;
   $('refresh').textContent = tr(retry ? '↻ 重试' : '↻ 刷新片库');
   let message = '';
   if (running) message = loadingMeta && !busy ? metaProgress : tr('正在扫描文件夹…  ').trim();
@@ -250,7 +263,7 @@ function renderStatus() {
       ? ''
       : metaProgress;
   renderRefresh();
-  $('enrich').disabled = busy || loadingMeta || !!refreshBase || !hasKey || !items.length;
+  $('enrich').disabled = busy || loadingMeta || matchingSource || !!refreshBase || !hasKey || !items.length;
   $('report').textContent = [...errors, ...report].join('\n');
 }
 function renderFolders() {
@@ -266,8 +279,10 @@ function renderFolders() {
     );
     box.append(chip);
   }
-  const sel = $('manage-category'),
-    current = sel.value;
+  const sel = $('manage-category');
+  // New categories are appended. Let the user set visibility right after creation.
+  const current = sel.options.length && categories.length > sel.options.length
+    ? categories[categories.length - 1].id : sel.value;
   sel.replaceChildren(...categories.map((c) => new Option(categoryName(c), c.id)));
   if (categories.some((c) => c.id === current)) sel.value = current;
   sel.onchange();
@@ -280,7 +295,7 @@ function render(preservePosition = false) {
   renderNav();
   renderStatus();
   const years = [
-    ...new Set(items.map((f) => Math.floor(Number(releaseYear(f)) / 10) * 10).filter(Boolean)),
+    ...new Set(items.filter(inTab).map((f) => Math.floor(Number(releaseYear(f)) / 10) * 10).filter(Boolean)),
   ].sort((a, b) => b - a);
   const select = $('year-filter');
   select.replaceChildren(
@@ -309,11 +324,10 @@ function emptyState() {
   if (busy) return { title: '正在查找影片…' };
   if (!roots.length && !items.length)
     return { title: '从一个影片文件夹开始', hint: '电影和剧集会按海报排列，文件名和位置保持不变。', add: true };
-  if (hasFilters()) {
-    for (const [id, group] of groups)
-      if (inCollection(id, group))
-        return { title: '没有符合条件的影片', hint: '试试其他片名或年代。', clear: true };
-  }
+  if (hasFilters() && !collectionGroups().next().done)
+    return { title: '没有符合条件的影片', hint: '试试其他片名或年代。', clear: true };
+  if (active === 'all' && items.length && hiddenCategories.size)
+    return { title: '首页暂无影片', hint: '从顶部分类浏览影片，或在分类管理中开启“在首页显示”。' };
   if (active === 'saved')
     return { title: '还没有收藏', hint: '在首页或影片详情中点爱心，即可收藏。' };
   if (!['all', 'films', 'series'].includes(active))

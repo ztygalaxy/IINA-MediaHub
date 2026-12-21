@@ -1,18 +1,32 @@
-function updateCategory(action, { id, name, category, paths }) {
+function updateCategory(action, { id, name, category, paths, on }) {
   const label = String(name || '')
     .trim()
     .slice(0, 80);
   const target = categories.find((c) => c.id === id);
+  if (action === 'home') {
+    if (!target || typeof on !== 'boolean') return send();
+    const previous = categories;
+    categories = categories.map(c => c === target ? { ...c, showOnHome: on } : c);
+    if (!save()) categories = previous;
+    return send();
+  }
   if (action === 'add' && label) categories.push({ id: 'collection-' + Date.now(), name: label });
   else if (action === 'rename' && target && label) target.name = label;
   else if (action === 'delete' && target && !['series', 'films'].includes(id)) {
     categories = categories.filter((c) => c !== target);
     for (const path of Object.keys(overrides)) if (overrides[path] === id) delete overrides[path];
   } else if (action === 'assign' && Array.isArray(paths) && categories.some((c) => c.id === category)) {
-    for (const path of paths) if (indexed(path)) overrides[path] = category;
+    const selected = new Set(paths);
+    const changes = items.filter(f => selected.has(f.path) && f.category !== category && !skipPath(f.path));
+    if (!changes.length) return;
+    const next = { ...overrides };
+    for (const file of changes) next[file.path] = category;
+    if (!save(next)) return send();
+    overrides = next;
+    return scan().then(() => notifyPlayers());
   } else return;
   save();
-  return ['delete', 'assign'].includes(action) ? scan() : send();
+  return action === 'delete' ? scan() : send();
 }
 // Switching between movies and series can change the keys used by the scanner.
 // Calculate them before saving, without changing the live index.

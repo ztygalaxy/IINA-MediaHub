@@ -29,12 +29,9 @@
 #settings-window #token.has-saved-key {
   min-width: min(212px, 100%);
 }
-html:lang(en) #settings-window :is(.settings-key, .settings-collections, .settings-actions) {
+html:lang(en) #settings-window :is(.settings-key, .settings-actions) {
   flex-wrap: wrap;
   row-gap: 8px;
-}
-html:lang(en) #settings-window #manage-category {
-  min-width: 128px;
 }
 html:lang(en) #iina-cinema .cin .top nav button {
   min-width: 0;

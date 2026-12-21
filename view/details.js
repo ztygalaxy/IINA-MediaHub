@@ -348,7 +348,7 @@ function refreshDetailContent(f, dialog, changed) {
   } else if (anchor.matches('.version-toggle')) control = row.querySelector('.version-toggle');
   restoreEpisodePosition(dialog, control || row, top);
 }
-function openDetail(f, { season = null, locate = false, trigger = null } = {}) {
+function openDetail(f, { season = null, locate = false, trigger = null, edit = false } = {}) {
   if (!f) return;
   if (!openedPath || trigger) detailTrigger = trigger || document.activeElement;
   dismissDetail(true);
@@ -370,6 +370,7 @@ function openDetail(f, { season = null, locate = false, trigger = null } = {}) {
   dialog.setAttribute('aria-modal', 'true');
   dialog.setAttribute('aria-label', pretty(f));
   const metaRow = el('div', 'detail-meta');
+  if (m.code && m.code !== pretty(f)) metaRow.append(el('span', '', m.code));
   if (releaseYear(f)) metaRow.append(el('span', '', releaseYear(f)));
   if (ratingValue(f)) metaRow.append(el('span', 'rating', '★ ' + ratingValue(f).toFixed(1) + '/10'));
   if (tv) metaRow.append(el('span', '', seriesSummary(group)));
@@ -382,7 +383,7 @@ function openDetail(f, { season = null, locate = false, trigger = null } = {}) {
   const desc = el(
     'p',
     'detail-description',
-    m.overview || tr('暂无简介。可以在“编辑资料”中匹配影片或手动填写。'),
+    m.overview || tr(f.sourceId ? '暂无简介。可在“编辑资料”中填写。' : '暂无简介。可以在“编辑资料”中匹配影片或手动填写。'),
   );
   desc.onclick = () => desc.classList.toggle('expanded');
   copy.append(
@@ -419,5 +420,9 @@ function openDetail(f, { season = null, locate = false, trigger = null } = {}) {
     lower.append(file);
     requestDetailCast(f, dialog);
     requestMovieGallery(f);
+  }
+  if (edit) {
+    showEditor(f, dialog);
+    editor.querySelector('input')?.focus({ preventScroll: true });
   }
 }

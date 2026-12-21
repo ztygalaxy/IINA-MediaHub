@@ -35,7 +35,11 @@ You need macOS 13 or later and [IINA](https://iina.io/) with plugins enabled. Op
 2. For best results, include the year in movie filenames and the season and episode numbers in TV filenames. For example, `Arrival (2016).mkv` and `Friends S02E03.mkv`.
 3. For online artwork, save your [TMDB API key](https://www.themoviedb.org/settings/api) under **Artwork & Metadata**, then choose **Find Missing Details & Artwork**. Local browsing and playback work without a key.
 
-The interface follows your system language by default. You can choose English or Chinese in Settings. The choice also applies to metadata and the pause overlay.
+To keep a category off Home and out of Favorites, select it in **Settings → Categories** and turn off **Show on Home**. Its titles are still available in that category’s tab. Favorites and playback progress are preserved. Use **Edit Details** to move a title into the category.
+
+For adult videos, enable **Settings → Adult Content → Automatically match artwork and cast** and click **Add Folder** for each folder. At startup and on refresh, MediaHub checks local NFO files and posters first, then looks up missing details on R18.dev by ID. These folders skip TMDB. Use **Match Manually** to retry specific IDs. See the [folder setup guide](./providers/README.md).
+
+The interface follows your system language by default. You can choose English or Chinese in Settings. This also changes the language of TMDB metadata and the pause overlay. Local NFO text keeps its original language.
 
 Drag an empty part of the top bar to move the library window. Double-click there to fill the available screen area. Double-click again to restore the previous window size and position.
 
@@ -50,7 +54,7 @@ Drag an empty part of the top bar to move the library window. Double-click there
 ## Privacy and permissions
 
 - **File system** access lets MediaHub scan selected folders and store progress, edits and artwork on this Mac. Excluded folders are skipped during indexing, frame capture and automatic lookups.
-- **Network** access lets MediaHub query TMDB by title, year or ID and download artwork. Videos stay on your Mac. Your API key is saved in plain text in the plugin’s local `access.json`. Keep that file private.
+- **Network** access lets MediaHub query TMDB by title, year or ID and download artwork. When adult matching is on, MediaHub sends only the IDs extracted from filenames in the selected folders to R18.dev. Covers can load from its listed image hosts. Videos, paths and NFO files stay on your Mac. The TMDB key is stored in plain text in `access.json`. Keep this file private.
 - **Video overlay** access displays details when you pause. You can change the delay or disable the overlay. Automatic identification of videos outside the library has its own switch.
 
 > If you enable **Show only the library when IINA starts**, turn it off before disabling or uninstalling MediaHub. This restores your previous IINA startup action.

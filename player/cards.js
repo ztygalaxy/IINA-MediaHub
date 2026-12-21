@@ -75,7 +75,7 @@ const cinemaCard = (function setupCinemaCard() {
     }
     const p = JSON.stringify({
       ...card,
-      poster: localPoster(card.posterFile),
+      poster: card.poster || localPoster(card.posterFile),
       duration: duration(),
     }).replace(/[\x60$]/g, (c) => (c === '$' ? '\\u0024' : '\\u0060'));
     overlay.postMessage('card', { p });
@@ -143,6 +143,13 @@ const cinemaCard = (function setupCinemaCard() {
         prefs = data.prefs || prefs;
         card = !prefs.on || data.blocked ? null : data.card;
         if (card) {
+          card.poster = '';
+          if (card.coverRevision) {
+            try {
+              const cover = iina.file.read(file + '.cover', {});
+              if (/^data:image\/(?:jpeg|png);base64,/.test(cover)) card.poster = cover;
+            } catch (_) {}
+          }
           show();
         } else hide(true);
       } else if (card && !shown && timer === null) show();

@@ -35,6 +35,7 @@ function canSearchTitle(q) {
   );
 }
 function planFor(f) {
+  if (f.sourceId || folderSource(f.path)) return [];
   const out = [],
     tv = f.kind === 'series',
     add = (query, year, exactOnly = false) => {

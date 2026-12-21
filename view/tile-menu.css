@@ -1,0 +1,61 @@
+.tile-menu-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+}
+.tile-menu {
+  --menu-space: calc(50vw - 8px);
+  position: absolute;
+  width: max-content;
+  min-width: min(184px, var(--menu-space));
+  max-width: min(260px, var(--menu-space));
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 5px;
+  border: 1px solid #ffffff24;
+  border-radius: 13px;
+  background: rgb(34 35 40 / 94%);
+  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
+  box-shadow: 0 8px 30px #0007;
+  outline: none;
+}
+.tile-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #f5f5f7;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+}
+.tile-menu button:is(:hover, :focus-visible, [aria-expanded="true"]) {
+  background: var(--accent-tint);
+  color: var(--accent);
+  outline: none;
+}
+.tile-menu button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tile-menu svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.tile-menu svg:last-child {
+  margin-left: auto;
+  width: 13px;
+}
+.tile-menu [aria-checked="false"] svg {
+  visibility: hidden;
+}
+.tile-menu [aria-checked="true"] svg {
+  color: var(--accent);
+}

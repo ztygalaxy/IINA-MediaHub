@@ -178,7 +178,7 @@ a:hover {
 #refresh-feedback:not(.notice) {
   color: #bdc6d6;
 }
-#refresh-meter {
+.settings-meter {
   display: block;
   margin-top: 9px;
   appearance: none;
@@ -189,13 +189,13 @@ a:hover {
   overflow: hidden;
   background: #ffffff25;
 }
-#refresh-meter::-webkit-progress-bar {
+.settings-meter::-webkit-progress-bar {
   background: transparent;
 }
-#refresh-meter::-webkit-progress-value {
+.settings-meter::-webkit-progress-value {
   background: var(--accent);
 }
-#refresh-meter:indeterminate {
+.settings-meter:indeterminate {
   background: linear-gradient(var(--accent), var(--accent)) no-repeat center / 24% 100%, #ffffff25;
   animation: scanning 1.2s ease-in-out infinite alternate;
 }
@@ -204,13 +204,46 @@ a:hover {
   to { background-position: right; }
 }
 @media (prefers-reduced-motion: reduce) {
-  #refresh-meter:indeterminate {
+  .settings-meter:indeterminate {
     animation: none;
   }
 }
+.category-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.category-heading h3 {
+  margin: 0;
+}
+#new-category {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 9px;
+  height: 30px;
+  border-radius: 9px;
+}
+#new-category span {
+  font-size: 14px;
+}
 .settings-collections select {
-  min-width: 128px;
   flex: 1;
+}
+.category-visibility {
+  align-items: flex-start;
+  border-top: 1px solid #ffffff18;
+  margin-top: 18px;
+  padding-top: 16px;
+}
+.category-visibility label {
+  line-height: 22px;
+  cursor: pointer;
+}
+#category-home-help {
+  font-weight: 500;
+  margin: 4px 0 0;
 }
 .settings-advanced summary {
   cursor: pointer;
@@ -254,6 +287,10 @@ a:hover {
   gap: 12px;
   font-size: 13px;
   font-weight: 600;
+}
+label.launch-row {
+  cursor: pointer;
+  line-height: 1.55;
 }
 .launch-switch {
   appearance: none;

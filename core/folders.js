@@ -22,9 +22,9 @@ let excluded = readJSON(EXCLUSIONS, [], Array.isArray).map(folderPath).filter(Bo
 function skipPath(p) {
   return excluded.length > 0 && excluded.some((x) => withinFolder(p, x));
 }
-function findArguments(root) {
+function findArguments(root, omit = excluded) {
   const paths = [];
-  for (const x of excluded) {
+  for (const x of omit) {
     if (!withinFolder(x, root)) continue;
     const suffix = x
       .split('/')
@@ -93,8 +93,8 @@ function bindExclusions() {
 // IINA decodes each chunk of a process's stdout in isolation. A split UTF-8
 // character can drop the whole chunk. Read the complete NUL-separated list
 // exactly once, using a private temporary file, and unlink it after reading.
-async function scanDirectory(root) {
-  const args = findArguments(root);
+async function scanDirectory(root, omit) {
+  const args = findArguments(root, omit);
   if (typeof iina.utils.resolvePath !== 'function') return iina.utils.exec('/usr/bin/find', args);
   const file = '@tmp/library-scan-' + Date.now() + '-' + Math.random().toString(36).slice(2);
   const dest = iina.utils.resolvePath(file);

@@ -275,7 +275,7 @@ function cloudAction(f, style, caption = true) {
   }, style, 'reveal', caption ? label : '');
 }
 function watching() {
-  return [...groups.values()]
+  return [...collectionGroups()]
     .map((group) => viewingChoice(group))
     .filter((choice) => choice && !choice.hidden)
     .sort((a, b) => b.updatedAt - a.updatedAt);
@@ -534,6 +534,7 @@ function syncTiles(parent, files, wide = false) {
     return card;
   });
   for (const card of previous.values()) {
+    if (activeTileMenu?.card === card) closeTileMenu();
     artObserver?.unobserve(card.firstElementChild);
     waitingArt.get(card.firstElementChild._key)?.nodes.delete(card.firstElementChild);
     card.remove();

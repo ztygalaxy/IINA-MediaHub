@@ -133,9 +133,6 @@ body select {
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);
 }
-#settings-window .settings-collections select {
-  max-width: min(250px, 100%);
-}
 #iina-cinema .cin #sort {
   min-width: 177px;
 }
