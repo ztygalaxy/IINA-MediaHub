@@ -27,7 +27,10 @@ function progressInfo() {
   const step = loadingMeta ? metaStep : folderStep ? null : sourceStep;
   return { errors, busy, checkingIndex, refreshing, folderStep, loadingMeta: loadingMeta || !!step,
     metaProgress: step ? tr('正在更新资料 ') + step.current + '/' + step.total : metaProgress,
-    metaStep: step, unavailable: unavailableRoots.size };
+    // A signed-out drive has its own Scan Again control. Keep the local
+    // disk permissions warning specific to roots that really failed.
+    metaStep: step, unavailable: quarkMount?.account && !quarkMount.session
+      ? [...unavailableRoots].filter(root => !isQuark(root)).length : unavailableRoots.size };
 }
 function sendProgress() {
   post('progress', progressInfo());
@@ -37,6 +40,7 @@ function send() {
     ...progressInfo(),
     items: sourceRules.length ? items.map(({ sidecar, ...file }) => file) : items,
     sources: sourceSettings(),
+    quark: quarkState(),
     roots,
     categories,
     excluded,

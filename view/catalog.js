@@ -148,6 +148,7 @@ function seasonLabel(n) {
 }
 function tagLine(f) {
   return [
+    f.path.startsWith('quark://') ? tr('夸克网盘') : '',
     isSeries(f) ? seriesSummary(groupFor(f)) : '',
     releaseYear(f),
     ratingValue(f) ? '★ ' + ratingValue(f).toFixed(1) : '',
@@ -242,8 +243,9 @@ function renderRefresh() {
     ? tr('部分文件夹无法访问。已保留上次的记录，请检查磁盘连接和访问权限后重试。')
     : errors[0] || metaProgress;
   const retry = !running && !!warning;
-  $('refresh').disabled = running || matchingSource || !roots.length;
-  $('refresh').textContent = tr(retry ? '↻ 重试' : '↻ 刷新片库');
+  $('refresh').disabled = running || matchingSource || (!roots.length && !quarkConnected);
+  $('refresh').textContent = tr(!roots.length && quarkPanel.source.needsLogin ? '重新扫码' :
+    retry ? '↻ 重试' : '↻ 刷新片库');
   let message = '';
   if (running) message = loadingMeta && !busy ? metaProgress : tr('正在扫描文件夹…  ').trim();
   else if (retry) message = warning;
@@ -329,7 +331,7 @@ function render(preservePosition = false) {
 }
 function emptyState() {
   if (busy) return { title: '正在查找影片…' };
-  if (!roots.length && !items.length)
+  if (!roots.length && !items.length && !quarkConnected)
     return { title: '从一个影片文件夹开始', hint: '电影和剧集会按海报排列，文件名和位置保持不变。', add: true };
   if (hasFilters() && !collectionGroups().next().done)
     return { title: '没有符合条件的影片', hint: '试试其他片名或年代。', clear: true };

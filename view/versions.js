@@ -70,18 +70,18 @@ function versionPicker(entry, line, copy, choose) {
   }
   const toggle = button(tr('选择版本') + ' · ' + caption, () => expand(panel.hidden),
     'version-toggle secondary', 'next', caption);
-  toggle.title = file.path;
+  toggle.title = mediaLocation(file.path);
   summary.append(toggle, el('span', 'episode-state', versionStatus(file, true)));
   copy.querySelector('.episode-heading').after(summary);
   panel.setAttribute('role', 'group');
   panel.setAttribute('aria-label', tr('选择版本'));
   files.forEach((variant, i) => {
     const { quality, codec, name } = info[i];
-    const option = button(variant.path + ' · ' + versionStatus(variant), () => {
+    const option = button(mediaLocation(variant.path) + ' · ' + versionStatus(variant), () => {
       if (i === index) expand(false);
       else choose(variant);
     }, 'version-option', 'check', '', i === index);
-    option.title = variant.path;
+    option.title = mediaLocation(variant.path);
     option._file = variant;
     const detail = el('span', 'version-info');
     if (quality) detail.append(el('b', '', quality === '4K' ? '4K UHD' : quality));
@@ -89,7 +89,7 @@ function versionPicker(entry, line, copy, choose) {
     const duplicate = info.some((other, j) => i !== j && other.quality === quality && other.codec === codec);
     if (!quality || duplicate) {
       const sameName = info.some((other, j) => i !== j && other.name === name);
-      detail.append(el('span', 'version-name', sameName ? variant.path : name));
+      detail.append(el('span', 'version-name', sameName ? mediaLocation(variant.path) : name));
     }
     option.append(detail, el('span', '', versionStatus(variant)));
     panel.append(option);

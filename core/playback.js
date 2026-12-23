@@ -85,9 +85,11 @@ function playMedia({ path, restart }) {
   const w = watchState[path];
   const resume = !restart && resumable(w);
   const offset = resume ? Math.max(0, Math.round(w.position) - 3) : 0;
+  const label = restart ? 'hub:0:restart:' + cacheTag(path) : 'hub:' + offset;
+  if (isQuark(path)) return playQuark(f, label);
+  clearQuarkPlayback();
   try {
     if (iina.file.exists(path)) {
-      const label = restart ? 'hub:0:restart:' + cacheTag(path) : 'hub:' + offset;
       const result = iina.global.createPlayerInstance({ url: path, enablePlugins: true, label });
       if (result !== false) return true;
     }
@@ -101,7 +103,7 @@ function nextCard(path) {
   const m = meta[f.mediaKey];
   const ends = m?.type === 'tv' ? cachedSeasonLimits().get(String(m.id)) : undefined;
   const next = nextEpisode(items, f, ends, watchState);
-  if (!next || !indexed(next.path) || !iina.file.exists(next.path)) return null;
+  if (!next || isQuark(next.path) || !indexed(next.path) || !iina.file.exists(next.path)) return null;
   const { season, number } = episodeParts(next),
     { ep } = episodeSource(next, m),
     still = stillFile(ep);

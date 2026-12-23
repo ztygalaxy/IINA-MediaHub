@@ -13,10 +13,10 @@ DIST = ROOT / 'dist'
 CONFIG = json.loads((ROOT / 'Info.json').read_text())
 BUNDLE = CONFIG['identifier'] + '.iinaplugin'
 PROVIDERS = ('jp',)
-GLOBAL = ('storage language bridge folders series indexer index-cache nfo sources tmdb matching translations '
+GLOBAL = ('storage language bridge folders quark-login quark series indexer index-cache nfo sources tmdb matching translations '
           'metadata retention art stills gallery seasons external credits previews cards playback startup edits start')
-VIEW = 'language catalog art home wall scenes cast versions details editor window sources tile-menu select-menu events'
-STYLES = 'base design cinema season drag credits detail-cast language tile-menu'
+VIEW = 'language catalog art home wall scenes cast versions details editor window sources quark tile-menu select-menu events'
+STYLES = 'base design cinema season drag credits detail-cast language tile-menu quark'
 
 
 def source(path):
@@ -70,8 +70,10 @@ def assemble(out):
     links = re.findall(r'href="(https://[^"]+)"', body)
     if CONFIG['ghRepo'] != CONFIG['author']['name'] + '/' + CONFIG['name']:
         raise ValueError('Project repository does not match the manifest')
-    capture = '~/Library/Application Support/com.colliderli.iina/plugins/' + BUNDLE + '/capture.rb'
-    constants = f'const publicLinks={json.dumps(links)}, frameScript={json.dumps(capture)};\n'
+    plugin = '~/Library/Application Support/com.colliderli.iina/plugins/' + BUNDLE
+    constants = f'const publicLinks={json.dumps(links)};\n'
+    constants += 'const frameScript=' + json.dumps(plugin + '/capture.rb') + ';\n'
+    constants += 'const quarkScript=' + json.dumps(plugin + '/quark.rb') + ';\n'
     constants += 'const providers = new Map([' + ','.join(modules) + ']);\n'
     locale = 'const EN=' + source('shared/en.json') + ';\n' + join('shared', 'locale episodes')
     images = join('shared', 'image-encoding image')
@@ -85,6 +87,9 @@ def assemble(out):
     pause = page(*(source('player/pause.' + ext) for ext in ('html', 'css', 'js')))
     (out / 'pause.html').write_text(pause)
     shutil.copyfile(ROOT / 'frames' / 'capture.rb', out / 'capture.rb')
+    for name in ('quark', 'quark_session', 'quark_qr', 'quark_web', 'quark_media', 'quark_keychain'):
+        src = ROOT / 'frames' / (name + '.rb')
+        shutil.copyfile(src, out / src.name)
 
 
 def build():

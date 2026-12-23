@@ -119,7 +119,8 @@ function mediaKey(file) {
 }
 function addFile(source, root, seen, output, assignments = overrides) {
   const path = norm(source);
-  if (!path.startsWith('/') || seen.has(path) || skipPath(path)) return false;
+  if ((!path.startsWith('/') && !(isQuark(root) && path.startsWith(root + '/'))) ||
+      seen.has(path) || skipPath(path)) return false;
   const icloud = /\.icloud$/i.test(path),
     label = apparentPath(path);
   const leaf = path.split('/').pop();
@@ -155,6 +156,8 @@ async function refreshLibrary() {
   try {
     // A user can replace a poster without changing its filename.
     if (sourceRules.length) localCoverRevision++;
+    quarkInventory = null;
+    restoreQuark(quarkMount, true);
     const scanned = await scan();
     if (sourceRules.length)
       for (const job of [...activeCards.values()]) if (folderSource(job.path)) startCard(job);
@@ -184,8 +187,21 @@ async function rebuildIndex() {
   report.length = 0;
   metaProgress = '';
   sendProgress();
-  for (const root of [...roots]) {
+  for (const root of libraryRoots()) {
     if (skipPath(root)) continue;
+    if (isQuark(root)) {
+      try {
+        const files = await scanQuark(root);
+        if (scanAgain) return;
+        for (const path of files) addFile(path, root, seen, result);
+      } catch (error) {
+        incomplete.add(root);
+        // A signed-out drive keeps its cached videos. A click can sign in
+        // again without repeating the same warning for every folder.
+        if (!(quarkMount?.account && error.message === 'auth')) fail(quarkMessage(error.message));
+      }
+      continue;
+    }
     try {
       const list = await scanDirectory(root);
       if (scanAgain) return;
@@ -219,7 +235,7 @@ async function rebuildIndex() {
   if (scanAgain) return;
   items = sortInventory(result.filter((f) => !skipPath(f.path)));
   unavailableRoots = incomplete;
-  if (!items.length && roots.length && !excluded.length && !errors.length)
+  if (!items.length && libraryRoots().length && !excluded.length && !errors.length)
     fail(tr(emptyLibraryMessage));
   checkMissingCache();
   iina.global.postMessage(null, 'auto-next', { on: autoNext });
@@ -247,7 +263,7 @@ function scan(startup = false) {
       scanning = null;
       busy = false;
       checkingIndex = false;
-      if (unchanged) post('progress', { ...progressInfo(), report });
+      if (unchanged) post('progress', { ...progressInfo(), report, quark: quarkState() });
       else send();
       if (!refreshing) refreshLocale().catch(() => {});
     });

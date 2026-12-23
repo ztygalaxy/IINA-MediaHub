@@ -49,7 +49,7 @@ function parseSeries(raw, path, root, parent) {
   const folders = path.slice(root.length).split('/').slice(0, -1).filter(Boolean);
   // When a single series folder is selected, the root itself supplies the title.
   if (!folders.length || folders.every((s) => /^(?:s|se|season|saison)[ -]*\d{1,2}$/i.test(cnParts(s))))
-    folders.unshift(root.replace(/\/$/, '').split('/').pop());
+    folders.unshift(root.replace(/^quark:\/\/[^/]+/, '').replace(/\/$/, '').split('/').pop());
   let folder = '',
     folderSeason = null;
   for (const name of folders.reverse()) {
@@ -105,7 +105,7 @@ function groupNumberedSeries(files, assignments = overrides) {
   for (const f of files) {
     if (f.sourceId || assignments[f.path] === 'films' || manualMeta[f.mediaKey] || f.episodeNumber != null) continue;
     const dir = f.path.slice(0, f.path.lastIndexOf('/'));
-    const parts = dir.split('/').filter(Boolean);
+    const parts = dir.replace(/^quark:\/\/[^/]+/, '').split('/').filter(Boolean);
     if (parts.some((x) => /^(?:电影|影片|电影区|电影合集|films?|movies?|cinema)$/i.test(x))) continue;
     const raw = cnParts(f.name)
       .replace(/\s*[- ]*\[?(?:2160p|1080p|720p|4k|8k|蓝光|高清|超清)\b.*$/i, '')

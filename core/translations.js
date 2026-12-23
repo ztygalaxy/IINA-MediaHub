@@ -119,7 +119,7 @@ function numberedBroadcasts(source, count) {
 // Resolve equal movie titles during an explicit lookup only. Read small MP4
 // atom headers and skip media payloads. Do not read iCloud placeholders.
 function mp4Minutes(f) {
-  if (f.icloud || !/[.](mp4|m4v|mov)$/i.test(f.path)) return null;
+  if (f.icloud || isQuark(f.path) || !/[.](mp4|m4v|mov)$/i.test(f.path)) return null;
   let h;
   try {
     h = iina.file.handle(f.path, 'read');

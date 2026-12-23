@@ -1,3 +1,4 @@
+let quarkRelay;
 function getPath() {
   let source = '';
   try {
@@ -10,6 +11,7 @@ function getPath() {
   return localPath(source);
 }
 function localPath(source) {
+  if (quarkRelay && source === quarkRelay[0]) return quarkRelay[1];
   if (!/^file:\/\//i.test(source)) return source;
   try {
     return decodeURIComponent(source.replace(/^file:\/\/(?:localhost)?/i, '').split(/[?#]/)[0]);
@@ -24,25 +26,50 @@ function monitorPlayback() {
     restartKey = '',
     lastSent = 0;
   try {
-    const hint = /^hub:(\d+)(?::restart:([a-z0-9-]+))?$/.exec(iina.global.getLabel() || '');
+    const hint = /^hub:(\d+)(?::restart:([a-z0-9-]+))?(?::quark:(\[.*\]))?$/.exec(iina.global.getLabel() || '');
     if (hint) {
       offset = Number(hint[1]);
       restartKey = hint[2] || '';
+      if (hint[3]) {
+        const binding = JSON.parse(hint[3]);
+        if (/^http:\/\/127\.0\.0\.1:\d+\/[a-f0-9]{32}\/video\.[a-z0-9]+$/.test(binding[0]) &&
+            /^quark:\/\/[a-f0-9]{24}\//.test(binding[1])) {
+          // A controller opened before the helper update sent only the two paths.
+          if (binding[0].endsWith('/video.m3u8')) binding[2] = true;
+          quarkRelay = binding;
+        }
+      }
     }
   } catch (_) {}
+  let quarkFileSet = false;
+  function setQuarkFileOptions(path) {
+    if (quarkFileSet || !quarkRelay || path !== quarkRelay[0]) return;
+    // The relay intentionally hides the real name. The virtual path already
+    // contains the original text, including any literal percent escapes.
+    const name = quarkRelay[1].split('/').pop();
+    if (!name || /[\x00-\x1f\x7f]/.test(name)) return;
+    try {
+      iina.mpv.set('file-local-options/force-media-title', name);
+      quarkFileSet = true;
+      // Start decoding before the target to avoid skipping to the next HLS keyframe.
+      if (path.endsWith('/video.m3u8')) iina.mpv.set('file-local-options/hr-seek-demuxer-offset', '4');
+    } catch (_) {}
+  }
   const next = offset === null ? null : nextController();
   if (next) {
     cinemaCard.onNext(next.choose);
     // Override mpv's watch-later position before the first frame, for this file only.
     iina.mpv.addHook?.('on_preloaded', 50, () => {
-      if (offset === 0 || next.takeRestart(localPath(iina.mpv.getString('path') || ''))) {
+      const path = iina.mpv.getString('path') || '';
+      setQuarkFileOptions(path);
+      if (offset === 0 || next.takeRestart(localPath(path))) {
         offset = null;
         iina.mpv.set('file-local-options/start', '0');
       }
     });
   }
   function emit(event) {
-    if (!current?.path.startsWith('/') || current.duration < 90) return;
+    if (!current || (!current.path.startsWith('/') && current.path !== quarkRelay?.[1]) || current.duration < 90) return;
     lastSent = Date.now();
     const sample = { session, event, ...current };
     if (restartKey && event === 'loaded') {
@@ -93,6 +120,7 @@ function monitorPlayback() {
     next?.tick(current);
   }
   const loaded = () => {
+    if (quarkRelay && !quarkFileSet) setQuarkFileOptions(iina.mpv.getString('path') || '');
     sample('loaded');
     cinemaCard.load();
   };
@@ -105,6 +133,7 @@ function monitorPlayback() {
     cinemaCard.pauseChanged();
   });
   function finish(event) {
+    quarkFileSet = false;
     next?.reset();
     emit(event);
     current = null;

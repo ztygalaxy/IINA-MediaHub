@@ -51,6 +51,10 @@ function display(data) {
     line.append(span);
   }
   add(d.year);
+  if (typeof d.quarkTranscoded === 'boolean') {
+    const mode = d.quarkTranscoded ? (en ? 'Transcoded' : '在线转码') : (en ? 'Original' : '原画');
+    add((en ? 'Quark · ' : '夸克 · ') + mode);
+  }
   if (Number(d.rating) > 0) add('★ ' + Number(d.rating).toFixed(1), 'rating');
   if (d.duration > 0) {
     const mins = Math.round(d.duration / 60),

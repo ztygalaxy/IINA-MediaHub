@@ -40,12 +40,12 @@ function openTileMenu(card, x, y, keyboard) {
       closeTileMenu();
       openDetail(card._file, { trigger: card, edit: true });
     }),
-    entry(tr('在 Finder 中显示'), 'reveal', () => {
-      closeTileMenu(true);
-      const { target } = detailDestination(card._file, groupFor(card._file));
-      send('reveal', { path: target.path });
-    }),
   );
+  const { target } = detailDestination(card._file, groupFor(card._file));
+  if (!target.path.startsWith('quark://')) main.append(entry(tr('在 Finder 中显示'), 'reveal', () => {
+    closeTileMenu(true);
+    send('reveal', { path: target.path });
+  }));
 
   let collapseTimer;
   function collapse() {

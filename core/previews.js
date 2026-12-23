@@ -1,4 +1,5 @@
 function previewKey(f) {
+  if (isQuark(f.path)) return 0;
   const w = watchState[f.path],
     t = Number(w?.preview ?? w?.position);
   if (

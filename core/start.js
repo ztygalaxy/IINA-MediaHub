@@ -1,5 +1,5 @@
 async function reveal({ path }) {
-  if (!indexed(path)) return;
+  if (!indexed(path) || isQuark(path)) return;
   try {
     iina.file.showInFinder(path);
   } catch (_) {
@@ -9,6 +9,7 @@ async function reveal({ path }) {
 }
 function startHub() {
   registerController();
+  quarkMount = loadQuark();
   initializeLibrary();
   orderSources();
   restoreIndex();
@@ -25,9 +26,17 @@ function startHub() {
     'language-mode': changeLanguage,
     season: getSeason,
     scan: refreshLibrary,
-    enrich: () => enrich(true),
+    enrich: () => enrich(true, true),
     add: async () => addPath(await iina.utils.chooseFile(tr('选择影片文件夹'), { chooseDir: true })),
     'add-path': addPath,
+    'quark-login': startQuarkLogin,
+    'quark-remember': setQuarkRemember,
+    'quark-forget': forgetQuarkLogin,
+    'quark-browse': browseQuark,
+    'quark-cancel': cancelQuark,
+    'quark-connect': connectQuark,
+    'quark-remove': removeQuarkItem,
+    'quark-disconnect': disconnectQuark,
     remove: ({ path }) => {
       roots = roots.filter((p) => p !== path);
       save();

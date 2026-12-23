@@ -13,8 +13,9 @@ if [[ $# -gt 0 && "$1" != "v$version" ]]; then
 fi
 
 /usr/bin/ruby --disable-gems -c frames/capture.rb
+for script in frames/quark*.rb; do /usr/bin/ruby --disable-gems -c "$script"; done
 python3 build.py
-node --test tests/runtime.cjs
+node --test tests/runtime.cjs tests/quark-streams.mjs
 asset="IINA-MediaHub-$version.iinaplgz"
 python3 tests/package.py "dist/$asset" --require-capture
 (cd dist && shasum -a 256 "$asset" > "$asset.sha256")

@@ -53,9 +53,24 @@ Drag an empty part of the top bar to move the library window. Double-click there
 | **Pause overlay** | **Library settings** |
 | [![Episode information over paused video](./docs/screenshots/en/pause.png)](./docs/screenshots/en/pause.png) | [![Language, folder exclusions, local artwork and pause settings](./docs/screenshots/en/settings.png)](./docs/screenshots/en/settings.png) |
 
+## Quark Drive (beta)
+
+1. Open **Media Hub Settings → Quark Drive → Connect Quark Drive**. To reconnect when IINA restarts, select **Save sign-in to macOS Keychain** before scanning. Scan the code with the Quark mobile app and approve the web sign-in. The dialog closes automatically. If you're using the previous local helper, click **Switch to QR Sign-In** and use the same account. The old connection stays active until you save.
+2. Select folders, individual videos, or both and click **Save Selection**. Click a folder name to browse inside it or a filename to select just that video. A selected folder includes all its subfolders. Larger folders have a name filter. You can change the selection under **Manage Folders & Videos**. Click **×** on a folder or video to remove it from the library. The original files and your connection stay intact.
+3. Once you see **Connected via QR · Read-only**, you can close Settings and the previous helper window. Closing the library leaves the session running with IINA. IINA checks and restores saved sessions on launch. If you quit without saving or the session expires, click a cloud video to scan again. Sign in with the same account to restore your selections and resume playback. If Quark does not provide a stable account ID, check that you used the original account and click **Save Selection** to confirm.
+
+Built-in sign-in uses macOS system Ruby and Core Image. No separate installation is needed. MediaHub prefers the original file. When Quark applies a web download size limit, MediaHub selects the highest quality online version available to your account. The pause overlay identifies original and transcoded streams. Directory listings are cached for about 30 seconds.
+
+To use an external service instead, click **Use a quarkDav URL**, paste an authorized [quarkDav](https://github.com/H2orange/quarkDav) address such as `https://your-server.example/dav/mount-key` and click **Connect & Browse**. Keep that service running. Original file playback requires byte ranges and a stream size that matches the directory entry.
+
+Both options provide read-only access in the library. Neither mounts a disk in Finder. MediaHub keeps the last scan while offline. Disconnecting leaves files on the drive intact.
+
+Cloud videos support resume. Smart Autoplay, background frame capture and local folder provider rules are unavailable for cloud videos. **Find Missing Details & Artwork** includes cloud titles and years in TMDB lookups. Try a small folder first.
+
 ## Privacy and permissions
 
 - **File system** access lets MediaHub scan selected folders and store progress, edits and artwork on this Mac. Excluded folders are skipped during indexing, frame capture and automatic lookups.
+- **Quark Drive** sign-in connects directly to Quark's login, drive and media services. The QR code is generated locally. By default, sign-in credentials stay in memory. If you opt in, MediaHub saves the web session in macOS Keychain on this Mac. Sessions are not automatically renewed. **Remove from Keychain** deletes the saved sign-in while keeping your current session, library and playback progress. MediaHub saves a hash of the account ID, the library ID, selected paths and the Keychain preference in `quark.json`. If the account ID is unavailable, MediaHub uses a random identifier and asks you to confirm the selection after signing in again. For a manual quarkDav connection, this file stores the mount URL and its access key in plain text. Keep the file private. Remote services require HTTPS. Loopback addresses also support HTTP. **Disconnect** removes the connection settings and any saved Quark sign-in.
 - **Network** access lets MediaHub query TMDB by title, year or ID and download artwork. When adult matching is on, MediaHub extracts catalog numbers from filenames in the selected folders. It sends only these numbers and their content IDs to R18.dev. Covers can load from its listed image hosts. Videos, paths and NFO files stay on your Mac. The TMDB key is stored in plain text in `access.json`. Keep this file private.
 - **Video overlay** access displays details when you pause. You can change the delay or disable the overlay. Automatic identification of videos outside the library has its own switch.
 

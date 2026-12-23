@@ -8,6 +8,7 @@ function renderLaunch(value) {
     (value.on ? tr('已开启，启动时只显示媒体库。') : tr('已关闭，使用 IINA 原有的启动设置。'));
 }
 function applyProgress(data) {
+  if (data.quark) renderQuark(data.quark);
   if (data.refreshing && !refreshBase) refreshBase = new Set(groups.keys());
   if (!data.refreshing && refreshBase) {
     const added = [...groups.keys()].filter((key) => !refreshBase.has(key)).length;
@@ -23,6 +24,7 @@ function applyProgress(data) {
   if (data.report) report = data.report;
   loadingMeta = !!data.loadingMeta;
   setSourceBusy(!!data.folderStep);
+  syncQuarkControls();
   if (data.folderStep) renderSourceMatch(data.folderStep);
   metaProgress = data.metaProgress || '';
   renderStatus();
@@ -90,8 +92,10 @@ function applyLibrary(data) {
 }
 function bindSettings() {
   bindSources();
+  bindQuark();
   $('add').onclick = () => send('add');
   $('refresh').onclick = () => {
+    if (!roots.length && quarkPanel.source.needsLogin && !quarkPanel.source.restoreError) return requestQuarkLogin();
     $('refresh').disabled = true;
     send('scan');
   };
@@ -236,6 +240,12 @@ function connectHost() {
     'source-settings': renderSources,
     'source-result': renderSourceMatch,
     'source-review': showSourceReview,
+    'quark-folders': showQuarkFolders,
+    'quark-login-status': quarkLoginStatus,
+    'quark-request-login': requestQuarkLogin,
+    'quark-error': quarkError,
+    'quark-updated': updateQuark,
+    'quark-wait': (on) => { $('quark-wait').hidden = !on; },
     'play-error': (message) => {
       $('play-error-text').textContent = message;
       $('play-error').showModal();

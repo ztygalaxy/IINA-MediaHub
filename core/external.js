@@ -50,7 +50,7 @@ function outsideFile(path) {
   return f;
 }
 async function lookupCardTitle(f, duration, inside) {
-  if (f.sourceId || folderSource(f.path)) return null;
+  if (isQuark(f.path) || f.sourceId || folderSource(f.path)) return null;
   const epoch = languageEpoch;
   if (!safeLookupName(f.title) || f.unidentified) return null;
   if (!tmdbKey) return cachedAlias(f) || null;

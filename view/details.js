@@ -10,7 +10,8 @@ function watchedBadge() {
 function episodeMenu(menu, ep) {
   const command = (action) => () => send('watch-action', { path: ep.path, action });
   menu.replaceChildren(
-    textButton(tr('在访达中显示'), () => send('reveal', { path: ep.path }), 'sm'),
+    ...(ep.path.startsWith('quark://') ? [] :
+      [textButton(tr('在访达中显示'), () => send('reveal', { path: ep.path }), 'sm')]),
     ...(ep.icloud ? [] : [textButton(tr('从头播放'), command('restart'), 'sm')]),
     watch[ep.path]?.completed
       ? textButton(tr('标记为未看'), command('unwatched'), 'sm')
@@ -277,7 +278,9 @@ function detailPlayback(f, dialog) {
   const playButton = target.icloud ? cloudAction(target, 'primary-play')
     : action(primary, play, 'primary-play', 'play', primary);
   actions.prepend(playButton);
-  dialog.querySelector('.detail-reveal').onclick = () => send('reveal', { path: target.path });
+  const reveal = dialog.querySelector('.detail-reveal');
+  reveal.hidden = target.path.startsWith('quark://');
+  reveal.onclick = () => send('reveal', { path: target.path });
   line.replaceChildren();
   if (target.icloud) {
     line.append(el('span', 'small-note', tr('请先在访达中下载再播放')));
@@ -370,6 +373,7 @@ function openDetail(f, { season = null, locate = false, trigger = null, edit = f
   dialog.setAttribute('aria-modal', 'true');
   dialog.setAttribute('aria-label', pretty(f));
   const metaRow = el('div', 'detail-meta');
+  if (f.path.startsWith('quark://')) metaRow.append(el('span', '', tr('夸克网盘')));
   if (m.code && m.code !== pretty(f)) metaRow.append(el('span', '', m.code));
   if (releaseYear(f)) metaRow.append(el('span', '', releaseYear(f)));
   if (ratingValue(f)) metaRow.append(el('span', 'rating', '★ ' + ratingValue(f).toFixed(1) + '/10'));
@@ -415,7 +419,7 @@ function openDetail(f, { season = null, locate = false, trigger = null, edit = f
     file.append(
       el('h3', '', tr('文件信息')),
       el('p', '', tr('文件名　') + f.name),
-      el('p', '', tr('位置　') + f.path),
+      el('p', '', tr('位置　') + mediaLocation(f.path)),
     );
     lower.append(file);
     requestDetailCast(f, dialog);

@@ -63,13 +63,17 @@ def verify(package):
     assert type(manifest.get('ghVersion')) is int and manifest['ghVersion'] > 0
     assert manifest['ghRepo'] == 'ztygalaxy/IINA-MediaHub'
     expected = {'Info.json', 'main.js', 'global.js', 'preferences.html', 'library.html',
-                'pause.html', 'capture.rb', 'mpv-LICENSE', 'third-party-LICENSE'}
+                'pause.html', 'capture.rb', 'quark.rb', 'quark_qr.rb', 'quark_web.rb',
+                'quark_media.rb', 'quark_session.rb', 'quark_keychain.rb', 'mpv-LICENSE', 'third-party-LICENSE'}
     assert package.name == f'{manifest["name"]}-{manifest["version"]}.iinaplgz'
     with zipfile.ZipFile(package) as archive:
         assert sorted(archive.namelist()) == sorted(expected), 'Unexpected package layout'
         assert archive.testzip() is None
         assert json.loads(archive.read('Info.json')) == manifest
         assert archive.read('capture.rb') == (ROOT / 'frames/capture.rb').read_bytes()
+        for name in expected:
+            if name.startswith('quark'):
+                assert archive.read(name) == (ROOT / 'frames' / name).read_bytes()
         for entry in archive.infolist():
             assert not (entry.external_attr >> 16) & 0o111, entry.filename
             assert '\x00' not in archive.read(entry).decode('utf-8'), entry.filename

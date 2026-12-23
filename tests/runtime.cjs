@@ -2625,3 +2625,678 @@ test('creation time batches stay bounded and ignore partial or failed stat resul
   await run('scan()');
   assert.equal(sizes.length, 2);
 });
+
+function quarkFixture(storage = {}) {
+  const hub = setup(storage, { cinemaLanguage: 'zh' });
+  const { run, iina, handlers, commands } = hub;
+  const url = 'https://example.invalid/dav/synthetic-secret';
+  const id = 'b'.repeat(24), relay = 'http://127.0.0.1:54321/' + 'c'.repeat(32) + '/video.mp4';
+  const mock = { files: ['电影/海岸线.2026.mp4', '电影/Show.S01E01.mkv'], requests: [], network: [],
+    listing: new Map(), folders: new Map(), scans: [] };
+  iina.http.get = async url => { mock.network.push(url); throw Error('offline'); };
+  iina.file.showInFinder = () => assert.fail('unexpected reveal');
+  storage[run('quarkScript')] = 'ruby';
+  storage['/usr/bin/stat'] = true;
+  iina.utils.resolvePath = name => name.startsWith('@') ? '/mock/' + name : name;
+  const key = name => name.replace(/^\/mock\//, '');
+  iina.utils.exec = async (cmd, args) => {
+    commands.push([cmd, ...args]);
+    if (cmd === '/usr/bin/install') {
+      assert.deepEqual([...args.slice(0, 2)], ['-m', '600']);
+      if (mock.writeFail) return { status: 1 };
+      storage[key(args[3])] = storage[key(args[2])];
+    } else if (cmd === '/bin/sh') {
+      storage[key(args[3])] = '/Local/Local.mp4\0';
+    } else {
+      assert.equal(cmd, '/usr/bin/ruby');
+      const file = key(args.at(-1));
+      const request = JSON.parse(storage[file]);
+      assert.equal(request.url, url);
+      mock.requests.push(request.action);
+      if (request.action === 'scan') mock.scans.push(request.path);
+      const error = mock.error || (request.action === 'scan' && mock.offline === request.path && 'network');
+      const result = error ? { ok: false, error } :
+        request.action === 'play' ? { ok: true, url: mock.relay || relay, transcoded: mock.transcoded } :
+        request.action === 'browse' ? { ok: true, id, folders: mock.folders.get(request.path) ?? (request.path ? [] : ['电影']) } :
+        { ok: true, files: mock.listing.get(request.path) ?? mock.files };
+      storage[file] = JSON.stringify(result);
+    }
+    return { status: 0 };
+  };
+  async function attach() {
+    await handlers['quark-browse']({ path: '', url });
+    await handlers['quark-browse']({ path: '电影' });
+    await handlers['quark-connect']({ path: '电影' });
+  }
+  return { ...hub, url, id, relay, mock, attach };
+}
+
+test('a Quark folder works without local roots, stays private, and preserves progress on reconnect', async () => {
+  const h = quarkFixture();
+  await h.attach();
+  assert.deepEqual(h.mock.requests, ['browse', 'browse', 'scan']);
+  const mount = h.events.at(-1)[1];
+  assert.deepEqual(mount, { connected: true, folder: '电影', folders: ['电影'], offline: false, count: 2 });
+  const path = h.run('items.find(f => f.kind === "films").path');
+  assert.equal(path, 'quark://' + h.id + '/电影/海岸线.2026.mp4');
+  assert.equal(h.run('roots.length'), 0);
+  assert.equal(h.run('items.find(f=>f.kind==="series").episode'), 'S01E01');
+  await h.handlers.reveal({ path });
+  await h.run('frameFor(items[0])');
+  assert.equal(h.run('mp4Minutes(items[0])'), null);
+  assert.ok(!h.commands.some(args => args[0] === '/usr/bin/stat'));
+  assert.equal(h.run('items.length'), 2);
+  h.player['watch-progress']({ path, session: 'one', event: 'loaded', position: 183, duration: 2000 });
+  await h.handlers.play({ path });
+  assert.equal(h.players[0].url, h.relay);
+  assert.match(h.players[0].label, /^hub:180:quark:/);
+  assert.ok(!JSON.stringify([h.events, h.commands, h.players, h.replies]).includes('synthetic-secret'));
+  for (const [name, text] of Object.entries(h.storage))
+    if (name !== '@data/quark.json') assert.ok(!String(text).includes('synthetic-secret'), name);
+  assert.ok(!Object.keys(h.storage).some(s => s.startsWith('@tmp/mediahub-quark-')));
+  await h.handlers['quark-disconnect']({});
+  assert.equal(h.run('items.length'), 0);
+  assert.equal(h.storage['@data/quark.json'], undefined);
+  assert.ok(!h.storage['@data/library-index.json'].includes(h.id));
+  await h.attach();
+  assert.equal(h.run('watchState[items.find(f=>f.kind==="films").path].position'), 183);
+});
+
+test('Quark playback binds only the requested relay to its persistent path and resumes by that path', async () => {
+  const h = quarkFixture();
+  await h.attach();
+  const path = h.run('items[0].path');
+  h.player['watch-progress']({ path, event: 'loaded', session: 'one', duration: 2000, position: 103 });
+  await h.handlers.play({ path });
+  assert.equal(JSON.parse(h.players[0].label.split(':quark:')[1])[2], false);
+  const t = playback(h.players[0].label, true, false);
+  t.status.url = h.relay;
+  t.hooks['mpv.file-loaded']();
+  assert.deepEqual(t.seeks, [100]);
+  t.tick(120);
+  t.hooks['mpv.pause.changed']();
+  const watch = () => t.sent.filter(([name]) => name === 'watch-progress');
+  assert.equal(watch().at(-1)[1].path, path);
+  assert.equal(t.sent.find(([name]) => name === 'cinema-lookup')[1].path, path);
+  assert.ok(!JSON.stringify(t.sent).includes('127.0.0.1'));
+  t.status.url = h.relay.replace('54321', '54322');
+  t.hooks['mpv.file-loaded']();
+  const before = watch().length;
+  t.tick(700);
+  t.hooks['mpv.pause.changed']();
+  assert.equal(watch().length, before);
+  h.mock.relay = 'https://example.invalid/invalid';
+  await h.handlers.play({ path });
+  assert.equal(h.players.length, 1);
+  assert.equal(h.events.at(-2)[0], 'play-error');
+  assert.deepEqual(h.events.at(-1), ['quark-wait', false]);
+});
+
+test('Quark transcoded HLS keeps the same library identity and resume position', async () => {
+  const h = quarkFixture();
+  await h.attach();
+  const path = h.run('items[0].path');
+  h.mock.relay = h.relay.replace('video.mp4', 'video.m3u8');
+  h.mock.transcoded = true;
+  h.player['watch-progress']({ path, event: 'loaded', session: 'old', duration: 2000, position: 123 });
+  await h.handlers.play({ path });
+  const [player] = h.players;
+  assert.deepEqual(JSON.parse(player.label.split(':quark:')[1]), [h.mock.relay, path, true]);
+  const t = playback(player.label, true, false);
+  t.status.url = player.url;
+  t.hooks.on_preloaded();
+  assert.deepEqual(t.calls, [
+    ['file-local-options/force-media-title', path.split('/').pop()],
+    ['file-local-options/hr-seek-demuxer-offset', '4'],
+  ]);
+  t.hooks['mpv.file-loaded']();
+  assert.deepEqual(t.seeks, [120]);
+  t.tick(181);
+  t.hooks['mpv.pause.changed']();
+  assert.equal(t.sent.findLast(([k]) => k === 'watch-progress')[1].path, path);
+  assert.ok(!JSON.stringify(t.sent).includes('127.0.0.1'));
+});
+
+test('Quark uses the literal original filename on this stream only, with or without preloading', () => {
+  const url = 'http://127.0.0.1:54892/' + 'd'.repeat(32) + '/video.mp4';
+  const name = '第 1 集 # %20 + [1080p].MKV';
+  const path = 'quark://' + 'a'.repeat(24) + '/私人目录/' + name;
+  for (const preload of [true, false]) {
+    const t = playback('hub:70:quark:' + JSON.stringify([url, path, true]), preload, false);
+    t.status.url = url;
+    t.hooks.on_preloaded?.();
+    t.hooks['mpv.file-loaded']();
+    t.hooks['iina.file-loaded']();
+    t.hooks['mpv.end-file']();
+    t.status.url = t.next;
+    t.hooks.on_preloaded?.();
+    t.hooks['mpv.file-loaded']();
+    assert.deepEqual(t.calls.filter(([k]) => k.includes('title')), [['file-local-options/force-media-title', name]]);
+  }
+});
+
+test('Quark migrates a single folder and scans multiple roots without indexing descendants twice', async () => {
+  const prev = quarkFixture();
+  await prev.attach();
+  const old = { id: prev.id, url: prev.url, folder: '电影' };
+  prev.storage['@data/quark.json'] = JSON.stringify(old);
+  const h = quarkFixture(prev.storage);
+  assert.equal(h.run('quarkState().count'), 2);
+  assert.equal(h.run('quarkState().folders[0]'), '电影');
+  const first = h.run('items[0].path');
+  h.player['watch-progress']({ path: first, session: 'old', event: 'loaded', duration: 2000, position: 90 });
+  h.mock.folders.set('', ['电影', '电影短片', '剧集']);
+  h.mock.folders.set('电影', ['合集']);
+  h.mock.folders.set('剧集', ['新剧']);
+  h.mock.listing.set('剧集/新剧', ['剧集/新剧/Show.S02E01.mkv']);
+  h.mock.listing.set('电影短片', ['电影短片/海边.mp4']);
+  for (const path of ['', '电影', '剧集']) await h.handlers['quark-browse']({ path });
+  await h.handlers['quark-connect']({ folders: ['电影/合集', '电影短片', '电影', '剧集/新剧', '电影'] });
+  assert.deepEqual(h.mock.scans, ['电影短片', '电影', '剧集/新剧']);
+  assert.deepEqual(JSON.parse(h.storage['@data/quark.json']).folders, h.mock.scans);
+  assert.equal(h.run('quarkState().count'), 4);
+  assert.equal(h.run('items.length'), 4);
+  await h.handlers.play({ path: first });
+  assert.match(h.players[0].label, /^hub:87:quark:/);
+  await h.handlers.play({ path: 'quark://' + h.id + '/剧集/新剧/Show.S02E01.mkv' });
+  assert.equal(h.players.length, 2);
+  assert.ok(!JSON.stringify(h.events).includes('synthetic-secret'));
+  const warm = quarkFixture(h.storage);
+  assert.equal(warm.run('items.length'), 4);
+  warm.mock.offline = '剧集/新剧';
+  warm.mock.listing.set('电影短片', []);
+  await warm.handlers.ready({});
+  assert.equal(warm.run('quarkState().offline'), true);
+  assert.equal(warm.run('quarkState().count'), 3);
+  assert.ok(warm.run('items.some(f => f.path.includes("剧集/新剧/"))'));
+  assert.ok(!warm.run('items.some(f => f.path.includes("电影短片/"))'));
+  const saved = warm.storage['@data/quark.json'];
+  await warm.handlers['quark-browse']({ path: '' });
+  await warm.handlers['quark-connect']({ folders: ['电影', '剧集/新剧'] });
+  assert.equal(warm.events.at(-1)[0], 'quark-error');
+  assert.equal(warm.storage['@data/quark.json'], saved);
+  await warm.handlers['quark-connect']({ folders: ['电影'] });
+  assert.equal(warm.run('quarkState().offline'), false);
+  assert.equal(warm.run('quarkState().count'), 2);
+  assert.ok(!warm.run('items.some(f => f.path.includes("剧集/新剧/"))'));
+});
+
+test('Quark rejects an empty or unseen selection, and root covers all children', async () => {
+  const h = quarkFixture();
+  await h.handlers['quark-browse']({ path: '', url: h.url });
+  for (const folders of [[], null, ['电影','../../'], ['未浏览'], ['电影', 4]]) {
+    await h.handlers['quark-connect']({ folders });
+    assert.equal(h.events.at(-1)[0], 'quark-error');
+    assert.equal(h.run('quarkMount'), null);
+  }
+  await h.handlers['quark-connect']({ folders: ['电影', '', '电影'] });
+  assert.deepEqual(h.mock.scans, ['']);
+  assert.deepEqual(JSON.parse(h.storage['@data/quark.json']).folders, ['']);
+});
+
+test('Quark root files never use the mount ID as a title and duplicate clicks share a pending launch', async () => {
+  const h = quarkFixture();
+  h.mock.files = ['S01E01.mp4', '01.mp4', '02.mp4', '03.mp4', '04.mp4', '05.mp4'];
+  await h.handlers['quark-browse']({ path: '', url: h.url });
+  await h.handlers['quark-connect']({ path: '' });
+  assert.equal(h.run('items.length'), h.mock.files.length);
+  for (const f of h.run('items')) assert.ok(![f.title, ...f.searchHints].includes(h.id));
+  const path = h.run('items[0].path');
+  await Promise.all([h.handlers.play({ path }), h.handlers.play({ path })]);
+  assert.equal(h.players.length, 1);
+  assert.equal(h.mock.requests.filter(op => op === 'play').length, 1);
+});
+
+test('offline Quark retains cached entries alongside local files and never searches cloud titles on refresh', async () => {
+  const h = quarkFixture();
+  await h.attach();
+  await h.handlers['add-path']({ path: '/Local' });
+  assert.equal(h.run('items.length'), 3);
+  const warm = quarkFixture(h.storage);
+  assert.equal(warm.run('items.length'), 3);
+  warm.mock.error = 'network';
+  await warm.handlers.ready({});
+  assert.equal(warm.run('quarkState().offline'), true);
+  assert.equal(warm.events.filter(([name]) => name === 'progress' || name === 'library').at(-1)[1].quark.offline, true);
+  assert.equal(warm.run('items.length'), 3);
+  warm.mock.error = null;
+  warm.mock.files = ['电影/Updated.2026.mp4'];
+  await warm.run('tmdbKey="dummy"; meta={};');
+  await warm.handlers.scan({});
+  assert.equal(warm.run('quarkState().count'), 1);
+  assert.equal(warm.run('quarkState().offline'), false);
+  assert.equal(warm.run('items.length'), 2);
+  assert.ok(warm.mock.network.every(url => !url.includes('Updated')));
+  await warm.handlers['quark-disconnect']({});
+  assert.equal(warm.run('items[0].path'), '/Local/Local.mp4');
+});
+
+test('bad URLs, cancelled selection, traversal and a failed replacement cannot change a good mount', async () => {
+  const h = quarkFixture();
+  for (const url of ['http://cloud.invalid/dav/bad-key','https://u:p@a.invalid/dav/secret','file:///dav/test','https://x.invalid/dav/a?b'])
+    await h.handlers['quark-browse']({ url, path: '' });
+  assert.equal(h.mock.requests.length, 0);
+  await h.handlers['quark-browse']({ url: h.url, path: '' });
+  await h.handlers['quark-cancel']({});
+  await h.handlers['quark-connect']({ path: '' });
+  assert.equal(h.run('quarkMount'), null);
+  await h.attach();
+  const before = h.storage['@data/quark.json'];
+  await h.handlers['quark-browse']({ path: '' });
+  h.mock.files = ['../other.mp4'];
+  await h.handlers['quark-connect']({ path: '' });
+  assert.equal(h.events.at(-1)[0], 'quark-error');
+  h.mock.files = ['Other.mp4'];
+  h.mock.writeFail = true;
+  await h.handlers['quark-connect']({ path: '' });
+  assert.equal(h.events.at(-1)[0], 'quark-error');
+  assert.equal(h.storage['@data/quark.json'], before);
+  assert.equal(h.run('quarkState().count'), 2);
+});
+
+function quarkLoginFixture(storage = {}) {
+  const h = quarkFixture(storage);
+  const state = { account: '1'.repeat(64), session: 'e'.repeat(48), status: 'ready', calls: [],
+    listing: { '': ['One.mp4', 'Two.mp4'], '电影': ['电影一.mp4', '电影二.mkv'] } };
+  const exec = h.iina.utils.exec;
+  h.iina.utils.exec = async (cmd, args) => {
+    if (cmd !== '/usr/bin/ruby') return exec(cmd, args);
+    h.commands.push([cmd, ...args]);
+    const file = args.at(-1).replace(/^\/mock\//, '');
+    const data = JSON.parse(storage[file]);
+    state.calls.push(data);
+    let result = { ok: true };
+    switch (data.action) {
+      case 'restore':
+      case 'login':
+        assert.equal(data.controller, h.run('controllerId'));
+        result.session = state.session;
+        break;
+      case 'status':
+        if (state.paused) await state.paused;
+        if (['expired', 'keychain', 'network', 'auth'].includes(state.status)) result = { ok: false, error: state.status };
+        else if (state.status === 'qr') result = { ...result, state: 'qr', image: 'data:image/png;base64,YQ==' };
+        else result = { ...result, state: state.status, account: state.account, identified: state.identified !== false };
+        break;
+      case 'browse':
+        result = { ...result, folders: data.path ? [] : ['电影'], files: state.listing[data.path] || [] };
+        break;
+      case 'scan':
+        result.files = state.listing[data.path].map(f => data.path + '/' + f);
+        break;
+      case 'play':
+        result = state.authError ? { ok: false, error: 'auth' } : { ...result, url: h.relay };
+        break;
+      case 'remember': case 'forget':
+        if (state.denied) result = { ok: false, error: 'keychain' };
+        break;
+      case 'activate': case 'close': break;
+      default: assert.fail('unexpected QR action');
+    }
+    storage[file] = JSON.stringify(result);
+    return { status: 0 };
+  };
+  const login = (attempt, remember) => h.handlers['quark-login']({ attempt, remember });
+  const browse = path => h.handlers['quark-browse']({ path });
+  const save = (folders, files) => h.handlers['quark-connect']({ folders, files });
+  return { ...h, state, login, browse, save };
+}
+
+test('Keychain opt-in is bound to a QR attempt and a confirmed selection', async () => {
+  const h = quarkLoginFixture();
+  h.state.identified = false;
+  await h.login(1, true);
+  await h.browse('');
+  await h.handlers['quark-cancel']({});
+  assert(!h.state.calls.some(x => x.action === 'remember'));
+  h.state.status = 'qr';
+  await h.login(2);
+  await h.handlers['quark-remember']({ attempt: 2, remember: true });
+  await h.handlers['quark-remember']({ attempt: 1, remember: false });
+  h.state.status = 'ready';
+  await h.run('pollQuarkLogin(quarkLoginTask)');
+  await h.browse('');
+  assert(!h.state.calls.some(x => x.action === 'remember'));
+  await h.save(['电影'], ['One.mp4']);
+  const saved = JSON.parse(h.storage['@data/quark.json']);
+  assert.deepEqual(saved, { account: h.state.account, id: h.state.account.slice(0, 24),
+    folders: ['电影'], files: ['One.mp4'], unverified: true, remembered: true });
+  assert.deepEqual(h.state.calls.filter(x => x.action === 'remember'), [{ action: 'remember', session: h.state.session }]);
+  const warm = quarkLoginFixture(h.storage);
+  warm.state.identified = false;
+  warm.state.session = 'b'.repeat(48);
+  const path = warm.run('items[0].path');
+  let release;
+  warm.state.paused = new Promise(r => { release = r; });
+  const ready = warm.handlers.ready({});
+  await new Promise(r => setImmediate(r));
+  assert.equal(warm.run('quarkState().restoring'), true);
+  const play = warm.handlers.play({ path });
+  release();
+  await Promise.all([ready, play]);
+  assert.equal(warm.state.calls.filter(x => x.action === 'restore').length, 1);
+  assert.equal(warm.state.calls[0].account, saved.account);
+  assert.equal(warm.players.length, 1);
+  assert.equal(warm.run('quarkState().needsLogin'), false);
+  assert.equal(warm.run('quarkState().count'), 3);
+  assert(!warm.events.some(([k]) => k === 'quark-request-login'));
+  assert(!JSON.stringify([warm.events, warm.commands, warm.storage]).includes(warm.state.session));
+  await warm.handlers['quark-remove']({ kind: 'files', path: 'One.mp4' });
+  assert.equal(JSON.parse(h.storage['@data/quark.json']).remembered, true);
+  await warm.handlers['quark-forget']({});
+  assert.deepEqual(warm.state.calls.at(-1), { action: 'forget', account: saved.account });
+  assert.equal(warm.run('quarkState().needsLogin'), false);
+  assert.equal(warm.run('quarkState().count'), 2);
+  assert.equal(JSON.parse(h.storage['@data/quark.json']).remembered, undefined);
+  const cold = quarkLoginFixture(h.storage);
+  await cold.handlers.ready({});
+  assert.equal(cold.state.calls.length, 0);
+  assert.equal(cold.run('quarkState().needsLogin'), true);
+});
+
+test('unchecking, denied writes and a failed selection save do not opt in', async () => {
+  const h = quarkLoginFixture();
+  h.state.status = 'scanned';
+  await h.login(1, true);
+  await h.handlers['quark-remember']({ attempt: 1, remember: false });
+  h.state.status = 'ready';
+  await h.run('pollQuarkLogin(quarkLoginTask)');
+  await h.browse('');
+  await h.save(['电影'], []);
+  assert(!h.state.calls.some(x => x.action === 'remember'));
+  const denied = quarkLoginFixture(h.storage);
+  denied.state.denied = true;
+  await denied.login(1, true);
+  assert.equal(denied.run('quarkState().saveFailed'), true);
+  assert.equal(denied.run('quarkState().needsLogin'), false);
+  assert.equal(JSON.parse(h.storage['@data/quark.json']).remembered, undefined);
+  const failed = quarkLoginFixture();
+  failed.mock.writeFail = true;
+  await failed.login(1, true);
+  await failed.browse('');
+  await failed.save(['电影'], []);
+  assert.deepEqual(failed.state.calls.slice(-2).map(x => x.action), ['remember', 'forget']);
+  assert.equal(failed.storage['@data/quark.json'], undefined);
+});
+
+test('temporary Keychain failures keep the index and retry only on user action, disconnect deletes offline', async () => {
+  const h = quarkLoginFixture();
+  await h.login(1, true);
+  await h.browse('');
+  await h.save(['电影'], ['One.mp4']);
+  const warm = quarkLoginFixture(h.storage);
+  warm.state.status = 'keychain';
+  await warm.handlers.ready({});
+  assert.equal(warm.run('items.length'), 3);
+  assert.match(warm.run('quarkState().restoreError'), /钥匙串/);
+  assert.equal(warm.state.calls.filter(x => x.action === 'restore').length, 1);
+  assert(!warm.state.calls.some(x => x.action === 'forget'));
+  warm.state.status = 'ready';
+  await warm.handlers.scan({});
+  assert.equal(warm.run('quarkState().needsLogin'), false);
+  const cold = quarkLoginFixture(h.storage);
+  cold.state.status = 'network';
+  await cold.handlers.ready({});
+  cold.state.denied = true;
+  await cold.handlers['quark-disconnect']({});
+  assert.match(cold.events.at(-1)[1], /钥匙串/);
+  assert.equal(cold.run('quarkState().remembered'), true);
+  cold.state.denied = false;
+  await cold.handlers['quark-disconnect']({});
+  assert.deepEqual(cold.state.calls.at(-1), { action: 'forget', account: h.state.account });
+  assert.equal(cold.storage['@data/quark.json'], undefined);
+});
+
+test('invalid or mismatched saved sessions never resume, a verified rescan honors the new preference', async () => {
+  const h = quarkLoginFixture();
+  await h.login(1, true);
+  await h.browse('');
+  await h.save(['电影'], []);
+  for (const mismatch of [false, true]) {
+    const warm = quarkLoginFixture({ ...h.storage });
+    if (mismatch) warm.state.account = 'a'.repeat(64);
+    else warm.state.status = 'auth';
+    await warm.handlers.ready({});
+    await warm.handlers.play({ path: warm.run('items[0].path') });
+    assert(warm.events.some(([k]) => k === 'quark-request-login'));
+    assert.equal(warm.players.length, 0);
+    assert.equal(warm.state.calls.filter(x => x.action === 'restore').length, 1);
+    assert(!warm.state.calls.some(x => x.action === 'activate'));
+    warm.state.status = 'ready';
+    warm.state.account = h.state.account;
+    await warm.login(2, mismatch);
+    assert.equal(warm.players.length, 1);
+    assert(warm.state.calls.some(x => x.action === (mismatch ? 'remember' : 'forget')));
+    assert.equal(!!JSON.parse(warm.storage['@data/quark.json']).remembered, mismatch);
+  }
+});
+
+test('QR login signs in, stores only the account fingerprint and selection, and releases on disconnect', async () => {
+  const h = quarkLoginFixture();
+  h.state.status = 'qr';
+  await h.login(1);
+  assert.equal(h.events.at(-1)[1].state, 'qr');
+  h.state.status = 'scanned';
+  await h.run('pollQuarkLogin(quarkLoginTask)');
+  assert.deepEqual(h.events.at(-1)[1], { attempt: 1, state: 'scanned' });
+  h.state.status = 'ready';
+  await h.run('pollQuarkLogin(quarkLoginTask)');
+  assert.deepEqual(h.events.at(-1)[1], { attempt: 1, state: 'select' });
+  await h.browse('');
+  await h.browse('电影');
+  await h.save(['电影'], ['电影/电影一.mp4', 'One.mp4', 'One.mp4']);
+  assert.deepEqual(JSON.parse(h.storage['@data/quark.json']), {
+    id: h.state.account.slice(0, 24), account: h.state.account, folders: ['电影'], files: ['One.mp4']
+  });
+  assert.equal(h.run('quarkState().count'), 3);
+  assert.equal(h.run('quarkState().needsLogin'), false);
+  assert.equal(h.run('items.some(f => f.path.endsWith("/Two.mp4"))'), false);
+  assert(!h.state.calls.some(d => d.action === 'close'));
+  await h.handlers.play({ path: h.run('items[0].path') });
+  assert.equal(h.players.length, 1);
+  assert.ok(!JSON.stringify([h.storage, h.commands, h.events, h.players]).includes(h.state.session));
+  assert.ok(!JSON.stringify(h.events).includes(h.state.account));
+  await h.handlers['quark-disconnect']({});
+  assert.deepEqual(h.state.calls.at(-1), { action: 'close', session: h.state.session });
+  assert.equal(h.run('quarkState().connected'), false);
+});
+
+test('individual files are validated, listed shallowly, cached and restored only for the same account', async () => {
+  const h = quarkLoginFixture();
+  await h.login(1);
+  for (const folder of ['', '电影']) await h.browse(folder);
+  for (const files of [['Unseen.mp4'], ['.hidden.mp4'], ['../One.mp4'], ['电影'], ['Other.nfo']]) {
+    await h.save([], files);
+    assert.equal(h.events.at(-1)[0], 'quark-error');
+    assert.equal(h.run('quarkMount'), null);
+  }
+  await h.save([], ['电影/电影二.mkv']);
+  assert.equal(h.run('items.length'), 1);
+  const path = h.run('items[0].path');
+  assert(path.endsWith('/电影/电影二.mkv'));
+  assert(!h.state.calls.some(d => d.action === 'scan'));
+  assert.equal(h.run('quarkAllowed(quarkMount,items[0].root,items[0].root+"/电影一.mp4")'), false);
+  h.player['watch-progress']({ path, session: 'old', event: 'loaded', duration: 1500, position: 300 });
+  const warm = quarkLoginFixture(h.storage);
+  await warm.handlers.ready({});
+  assert.equal(warm.run('quarkState().needsLogin'), true);
+  assert.equal(warm.run('items[0].path'), path);
+  assert.equal(warm.state.calls.length, 0);
+  await warm.handlers.play({ path });
+  assert(warm.events.some(([name]) => name === 'quark-request-login'));
+  warm.state.account = '2'.repeat(64);
+  await warm.login(1);
+  assert.match(warm.events.at(-1)[1].message, /原账号/);
+  assert.equal(warm.state.calls.at(-1).action, 'close');
+  assert.equal(warm.players.length, 0);
+  warm.state.account = h.state.account;
+  warm.state.session = 'd'.repeat(48);
+  await warm.login(2);
+  assert.equal(warm.players.length, 1);
+  assert.match(warm.players[0].label, /^hub:297:quark:/);
+  assert.equal(warm.run('quarkState().needsLogin'), false);
+  warm.state.authError = true;
+  await warm.handlers.play({ path });
+  assert.equal(warm.run('quarkState().needsLogin'), true);
+  await warm.handlers['quark-cancel']({});
+  assert.equal(warm.run('quarkResume'), null);
+});
+
+test('legacy local switch only takes effect after a complete scan and keeps the same video identity', async () => {
+  const local = { id: 'b'.repeat(24), url: 'http://127.0.0.1:12345/dav/legacy-test-key', folder: '电影' };
+  const h = quarkLoginFixture({ '@data/quark.json': JSON.stringify(local) });
+  assert.equal(h.run('quarkState().local'), true);
+  await h.login(1);
+  await h.browse('');
+  await h.handlers['quark-cancel']({});
+  assert.equal(h.state.calls.at(-1).action, 'close');
+  assert.equal(h.run('quarkMount.url'), local.url);
+  await h.login(2);
+  await h.browse('');
+  await h.save(['电影'], []);
+  assert.equal(h.run('quarkMount.id'), local.id);
+  assert.equal(h.run('quarkMount.url'), undefined);
+  assert(h.run('items.every(f => f.path.startsWith("quark://" + quarkMount.id + "/电影/"))'));
+  assert(!JSON.stringify(h.storage).includes('legacy-test-key'));
+});
+
+test('cancelling or refreshing a QR request cannot revive a late service response', async () => {
+  const h = quarkLoginFixture();
+  let release;
+  h.state.paused = new Promise(r => { release = r; });
+  const late = h.login(1);
+  await new Promise(r => setImmediate(r));
+  await h.handlers['quark-cancel']({});
+  release();
+  await late;
+  assert.equal(h.run('quarkDraft'), null);
+  assert.equal(h.events.length, 0);
+  h.state.status = 'expired';
+  await h.login(2);
+  assert.equal(h.events.at(-1)[1].state, 'expired');
+  assert.equal(h.state.calls.filter(c => c.action === 'close').length, 2);
+  assert.equal(h.storage['@data/quark.json'], undefined);
+});
+
+test('a valid QR session without a stable ID requires a selection, never silently resumes or overwrites', async () => {
+  const legacy = { id: 'a'.repeat(24), url: 'http://127.0.0.1:12345/dav/legacy-test-key', folders: ['电影'] };
+  const h = quarkLoginFixture({ '@data/quark.json': JSON.stringify(legacy) });
+  h.state.identified = false;
+  await h.login(1);
+  assert.deepEqual(h.events.at(-1)[1], { attempt: 1, state: 'select', confirmAccount: true });
+  assert.deepEqual(JSON.parse(h.storage['@data/quark.json']), legacy);
+  await h.browse('');
+  await h.save(['电影'], []);
+  const saved = JSON.parse(h.storage['@data/quark.json']);
+  assert.equal(saved.unverified, true);
+  assert.equal(saved.id, legacy.id);
+  const next = quarkLoginFixture(h.storage);
+  next.state.account = '2'.repeat(64);
+  await next.handlers.play({ path: next.run('items[0].path') });
+  await next.login(1);
+  assert.deepEqual(next.events.at(-1)[1], { attempt: 1, state: 'select', confirmAccount: true });
+  assert.equal(next.players.length, 0);
+  await next.handlers['quark-cancel']({});
+  assert.deepEqual(JSON.parse(next.storage['@data/quark.json']), saved);
+  await next.login(2);
+  await next.browse('');
+  await next.save(['电影'], []);
+  assert.equal(JSON.parse(next.storage['@data/quark.json']).unverified, undefined);
+  assert.equal(next.run('quarkMount.id'), legacy.id);
+});
+
+test('seven offline Quark folders show one warning, retain seven roots and do not suppress other errors', async () => {
+  const h = quarkFixture();
+  const folders = Array.from({ length: 7 }, (_, i) => '电影' + i);
+  h.mock.folders.set('', folders);
+  for (const folder of folders) h.mock.listing.set(folder, [folder + '/短片.mp4']);
+  await h.handlers['quark-browse']({ path: '', url: h.url });
+  await h.handlers['quark-connect']({ folders });
+  const warm = quarkFixture(h.storage);
+  warm.mock.error = 'network';
+  await warm.handlers.ready({});
+  assert.equal(warm.run('items.length'), 7);
+  assert.equal(warm.run('unavailableRoots.size'), 7);
+  assert.equal(warm.run('errors.length'), 1);
+  assert.equal(warm.run('report.filter(line=>line.includes("quarkDav")).length'), 7);
+  warm.run('fail("Different warning");fail("Different warning");send()');
+  assert.deepEqual(warm.events.at(-1)[1].errors, [warm.run('quarkMessage("network")'), 'Different warning']);
+  warm.mock.error = null;
+  warm.mock.listing = h.mock.listing;
+  await warm.handlers.scan({});
+  assert.equal(warm.run('errors.length'), 0);
+});
+
+test('removing saved Quark chips is local, retains sibling files and keeps the login after the last one', async () => {
+  const h = quarkLoginFixture();
+  await h.login(1);
+  await h.browse('');
+  await h.save(['电影'], ['One.mp4', 'Two.mp4']);
+  const remove = (kind, path) => h.handlers['quark-remove']({ kind, path });
+  const path = h.run('items.find(f => f.path.endsWith("/One.mp4")).path');
+  h.player['watch-progress']({ path, session: 'one', event: 'loaded', duration: 1200, position: 320 });
+  await h.handlers['cinema-like']({ path, liked: true });
+  await h.handlers['save-local-meta']({ path, title: 'Custom title' });
+  const snapshot = { ...h.storage }, requests = h.state.calls.length;
+  await remove('files', 'One.mp4');
+  assert.equal(h.run('items.length'), 3);
+  assert.equal(h.run('items.some(f=>f.path.endsWith("/One.mp4"))'), false);
+  assert.equal(h.run('items.some(f=>f.path.endsWith("/Two.mp4"))'), true);
+  assert.equal(h.run('cinemaLikes.has(' + JSON.stringify(path) + ')'), true);
+  assert.equal(h.storage['@data/progress.json'], snapshot['@data/progress.json']);
+  assert.equal(h.storage['@data/edits.json'], snapshot['@data/edits.json']);
+  await h.run('scan()');
+  assert.equal(h.run('items.length'), 3);
+  await remove('folders', '电影');
+  assert.equal(h.run('items.length'), 1);
+  assert.deepEqual(h.events.at(-1)[1].files, ['Two.mp4']);
+  assert.equal(quarkLoginFixture({ ...h.storage }).run('items.length'), 1);
+  await remove('files', 'Two.mp4');
+  assert.equal(h.run('quarkState().connected && !quarkState().needsLogin'), true);
+  assert.equal(h.run('quarkMount.session'), h.state.session);
+  assert.equal(h.run('items.length'), 0);
+  assert.equal(h.state.calls.length, requests);
+  assert(!JSON.stringify(h.storage).includes(h.state.session));
+  const empty = quarkLoginFixture({ ...h.storage });
+  await empty.handlers.ready({});
+  assert.equal(empty.run('items.length'), 0);
+  assert.equal(empty.run('errors.length'), 0);
+  assert.equal(empty.run('quarkState().connected'), true);
+  await h.browse('');
+  await h.save([], ['One.mp4']);
+  assert.equal(h.run('items[0].path'), path);
+  assert.equal(h.run('watchState[items[0].path].position'), 320);
+});
+
+test('Quark removal while signed out retains only the selected files in the offline index', async () => {
+  const h = quarkLoginFixture();
+  await h.login(1);
+  await h.browse('');
+  await h.save(['电影'], ['One.mp4', 'Two.mp4']);
+  const offline = quarkLoginFixture(h.storage);
+  await offline.handlers.ready({});
+  await offline.handlers['quark-remove']({ kind: 'files', path: 'Two.mp4' });
+  await offline.handlers['quark-remove']({ kind: 'folders', path: '电影' });
+  assert.equal(offline.run('unavailableRoots.size'), 1);
+  assert.equal(offline.run('items.length'), 1);
+  assert.equal(offline.state.calls.length, 0);
+  const warm = quarkLoginFixture(offline.storage);
+  assert.equal(warm.run('items.length'), 1);
+  assert(warm.run('items[0].path.endsWith("/One.mp4")'));
+});
+
+test('invalid removal or write failure cannot change the existing Quark selection', async () => {
+  const h = quarkFixture();
+  await h.attach();
+  const before = h.storage['@data/quark.json'];
+  for (const [kind, path] of [['folders', '电'], ['files', '电影'], ['folders', ''], ['url', '电影']]) {
+    await h.handlers['quark-remove']({ kind, path });
+    assert.equal(h.events.at(-1)[0], 'quark-error');
+  }
+  h.mock.writeFail = true;
+  await h.handlers['quark-remove']({ kind: 'folders', path: '电影' });
+  assert.equal(h.events.at(-1)[0], 'quark-error');
+  assert.equal(h.storage['@data/quark.json'], before);
+  assert.equal(h.run('items.length'), 2);
+  assert.equal(h.run('quarkState().count'), 2);
+});

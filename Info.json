@@ -21,6 +21,7 @@
     "video-overlay"
   ],
   "allowedDomains": [
+    "127.0.0.1",
     "api.themoviedb.org",
     "image.tmdb.org",
     "www.themoviedb.org",

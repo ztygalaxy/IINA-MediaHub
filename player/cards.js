@@ -75,6 +75,7 @@ const cinemaCard = (function setupCinemaCard() {
     }
     const p = JSON.stringify({
       ...card,
+      quarkTranscoded: quarkRelay && source === quarkRelay[1] ? quarkRelay[2] : undefined,
       poster: card.poster || localPoster(card.posterFile),
       duration: duration(),
     }).replace(/[\x60$]/g, (c) => (c === '$' ? '\\u0024' : '\\u0060'));
@@ -85,7 +86,7 @@ const cinemaCard = (function setupCinemaCard() {
   function ask() {
     if (!source) return;
     let path = source;
-    if (!path.startsWith('/')) {
+    if (!path.startsWith('/') && path !== quarkRelay?.[1]) {
       // A streaming path may contain a password or signed query. Drop the entire origin and query here.
       if (!/^(?:https?|smb|webdavs?):\/\//i.test(path)) return;
       let leaf = path.split(/[?#]/)[0].split('/').pop();

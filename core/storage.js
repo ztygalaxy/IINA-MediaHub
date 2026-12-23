@@ -47,8 +47,9 @@ function log(text) {
   if (report.length > 120) report.shift();
 }
 function fail(text) {
-  errors.push(redact(text));
-  log(tr('错误　') + text);
+  const message = redact(text);
+  if (!errors.includes(message)) errors.push(message);
+  log(tr('错误　') + message);
 }
 function storageFailure(file) {
   const text = tr('无法读写本机资料，已保留原文件。') + ' ' + file.split('/').pop();

@@ -1,0 +1,336 @@
+#quark-settings .quark-heading h3 {
+  margin: 0;
+}
+#quark-actions {
+  margin-left: auto;
+  justify-content: flex-end;
+}
+#quark-add, #quark-switch, #quark-relogin {
+  background: var(--accent);
+  color: #0b1725;
+}
+#quark-settings {
+  scroll-margin-top: 75px;
+}
+#quark-retry {
+  margin-top: 8px;
+}
+.quark-beta {
+  color: var(--accent);
+  background: var(--accent-tint);
+  font-size: 11px;
+  font-weight: 650;
+  border-radius: 6px;
+  padding: 2px 7px;
+}
+#quark-settings p {
+  margin: 9px 0 0;
+}
+#quark-connected, #quark-picker, #quark-address .row, #quark-note:not(:empty) {
+  margin-top: 13px;
+}
+#quark-status, #quark-note {
+  font-size: 12px;
+  line-height: 1.55;
+}
+#quark-status:not(.notice) {
+  color: var(--accent);
+}
+#quark-note:not(.notice) {
+  color: #bdc6d6;
+}
+#quark-path {
+  flex: 1 1 150px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#quark-picker {
+  scroll-margin-top: 75px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #ffffff08;
+}
+#quark-filter {
+  width: 100%;
+  margin-top: 10px;
+  font-size: 13px;
+}
+#quark-list:not(:empty) {
+  margin-top: 10px;
+  padding-block: 4px;
+  max-height: min(180px, 28vh);
+  overflow-y: auto;
+  border-block: 1px solid #ffffff12;
+}
+#quark-tree[inert], #quark-folder[inert] button {
+  opacity: .55;
+}
+.quark-current, .quark-entry, .quark-entry label {
+  display: flex;
+  align-items: center;
+}
+.quark-current {
+  gap: 6px;
+  min-height: 30px;
+  font-size: 13px;
+}
+.quark-entry label {
+  justify-content: center;
+  width: 34px;
+  align-self: stretch;
+}
+#quark-tree input[type="checkbox"], #quark-remember {
+  margin: 0;
+  flex: none;
+  min-width: 16px;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+#quark-tree :is(input[type="checkbox"], label):not(:disabled, :has(:disabled)) {
+  cursor: pointer;
+}
+.quark-entry:has(:checked), .quark-current:has(:checked) {
+  color: var(--accent);
+}
+#quark-list button, #quark-list .quark-video {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex: 1;
+  padding: 8px;
+  background: transparent;
+  border: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  outline-offset: -2px;
+}
+#quark-list .quark-video {
+  border-radius: 11px;
+  padding-left: 9px;
+  min-width: 0;
+}
+#quark-list .quark-video input {
+  margin-right: 8px;
+}
+#quark-list button.quark-more {
+  width: 100%;
+  justify-content: center;
+  color: var(--accent);
+  font-size: 13px;
+}
+#quark-list .quark-video:has(:checked) {
+  color: var(--accent);
+}
+#quark-list button:is(:hover, :focus-visible), #quark-list .quark-video:is(:hover, :focus-within) {
+  background: var(--accent-tint);
+}
+#quark-list bdi {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#quark-list svg {
+  width: 16px;
+  height: 16px;
+  color: var(--accent);
+}
+#quark-list svg:last-child, #quark-list .quark-video:not(:has(:checked)) svg {
+  color: #bdc6d6;
+}
+#quark-choose {
+  margin-left: auto;
+}
+.quark-chips:not(:empty) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+  max-height: min(116px, 22vh);
+  overflow-y: auto;
+}
+.quark-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 0 0 0 9px;
+  border-radius: 8px;
+  background: var(--accent-tint);
+  color: var(--accent);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.quark-chip.quark-video {
+  background: #ffffff10;
+  color: #d5dfef;
+}
+.quark-chip > svg {
+  margin-right: 6px;
+  flex: none;
+}
+.quark-chip bdi {
+  min-width: 0;
+  padding-block: 4px;
+}
+.quark-chip button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+}
+.quark-chip button:enabled:is(:hover, :focus-visible) {
+  background: #ffffff16;
+  color: #fff;
+  outline-offset: -3px;
+}
+.quark-chip svg {
+  width: 14px;
+  height: 14px;
+}
+#quark-login {
+  width: min(400px, 94vw);
+  max-height: 94vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 26px 26px 21px;
+  color: #fafafa;
+  background: #1b1c21;
+  border: 1px solid #ffffff20;
+  border-radius: 22px;
+  box-shadow: 0 24px 70px #0009;
+  text-align: center;
+}
+#quark-login::backdrop {
+  background: #03040aa8;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+#quark-login-close {
+  position: absolute;
+  right: 14px;
+  top: 17px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+}
+#quark-login-close svg {
+  width: 16px;
+  height: 16px;
+}
+#quark-login h2 {
+  padding: 0 25px;
+  font-size: 20px;
+  line-height: 1.25;
+}
+#quark-login p {
+  margin-top: 10px;
+  font-size: 13px;
+  color: #c3c7d3;
+  line-height: 1.6;
+}
+#quark-login #quark-login-migration {
+  margin-top: 4px;
+  color: var(--accent);
+}
+#quark-code {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  width: min(100%, clamp(180px, 41vh, 248px));
+  aspect-ratio: 1;
+  margin: 18px auto 14px;
+  padding: 12px;
+  background: #ffffff09;
+  border-radius: 14px;
+}
+#quark-code[data-state='qr'] {
+  background: white;
+}
+#quark-qr {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+#quark-login-symbol {
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  background: var(--accent-tint);
+  color: var(--accent);
+}
+#quark-login-symbol svg {
+  width: 30px;
+  height: 30px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #quark-code[data-state='loading'] svg {
+    animation: quark-loading 1.5s linear infinite;
+  }
+}
+@keyframes quark-loading {
+  to { transform: rotate(360deg); }
+}
+#quark-login-status {
+  margin-bottom: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+#quark-login-status:not(.notice) {
+  color: var(--accent);
+}
+.quark-privacy {
+  margin-top: 17px;
+  padding-top: 14px;
+  border-top: 1px solid #ffffff12;
+}
+.quark-privacy label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  font-size: 13px;
+  font-weight: 550;
+  cursor: pointer;
+}
+#quark-remember {
+  cursor: pointer;
+}
+#quark-login #quark-login-privacy {
+  margin-top: 5px;
+  font-size: 12px;
+  color: #aaa9b9;
+}
+.detail-tools:has(.detail-reveal[hidden]) .detail-edit {
+  right: calc(var(--tool-inset) + var(--tool-step));
+}
+#quark-wait {
+  position: fixed;
+  z-index: 1000;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 26px;
+  max-width: 92vw;
+  width: max-content;
+  padding: 12px 18px;
+  font-size: 13px;
+  color: var(--accent);
+  border: 1px solid #ffffff1c;
+  border-radius: 14px;
+  background: #181b22f2;
+  box-shadow: 0 4px 20px #0005;
+  pointer-events: none;
+}

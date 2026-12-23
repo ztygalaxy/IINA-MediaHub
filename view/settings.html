@@ -52,6 +52,71 @@
         <p id="source-note" role="status"></p>
       </section>
     </section>
+    <section class="settings-card whole" id="quark-settings" aria-labelledby="quark-title">
+      <div class="row quark-heading">
+        <h3 id="quark-title">夸克网盘</h3>
+        <span class="quark-beta">测试版</span>
+        <div id="quark-actions" class="row">
+          <button id="quark-manual" class="secondary sm" aria-controls="quark-editor">使用 quarkDav 地址</button>
+          <button id="quark-add" class="sm" aria-haspopup="dialog" aria-controls="quark-login">连接夸克网盘</button>
+          <button id="quark-switch" class="sm" aria-haspopup="dialog" aria-controls="quark-login" hidden>切换到扫码连接</button>
+          <button id="quark-relogin" class="sm" aria-haspopup="dialog" aria-controls="quark-login" hidden>重新扫码</button>
+          <button id="quark-cancel" class="secondary sm" hidden>取消</button>
+        </div>
+      </div>
+      <p id="quark-intro">用夸克 App 扫码连接。可单独选择视频，也可以和文件夹一起加入片库。MediaHub 不会修改网盘文件。</p>
+      <div id="quark-connected" hidden>
+        <div class="row">
+          <span id="quark-status"></span>
+          <span class="small-note" id="quark-count"></span>
+        </div>
+        <div id="quark-folder" class="quark-chips"></div>
+        <p id="quark-session-note" hidden></p>
+        <p>网盘视频不在后台取帧。需要海报时，可点击“补全资料和海报”。</p>
+        <div class="row settings-actions">
+          <button class="secondary sm" id="quark-change" aria-controls="quark-editor">管理文件夹和视频</button>
+          <button class="secondary sm" id="quark-refresh">↻ 刷新片库</button>
+          <button class="secondary sm" id="quark-forget" hidden>从钥匙串移除</button>
+          <button class="secondary sm" id="quark-disconnect">断开连接</button>
+        </div>
+      </div>
+      <div id="quark-editor" hidden>
+        <p id="quark-confirm-account" class="notice" hidden>网盘已连接，暂时无法自动核对账号。请确认使用的是原账号，再保存所选内容。</p>
+        <p id="quark-switch-note" hidden>已预选原来的文件夹和视频。保存选择后才会切换连接，取消可保留原连接。</p>
+        <div id="quark-address">
+          <p id="quark-help">请使用 HTTPS，本机 127.0.0.1 可用 HTTP。挂载地址含访问密钥，接入后会以明文保存在本机插件数据目录中，请勿分享。</p>
+          <div class="row settings-key">
+            <input type="password" id="quark-url" autocomplete="off" spellcheck="false" autocapitalize="off"
+              aria-describedby="quark-help" aria-label="quarkDav 挂载地址" placeholder="https://example.com/dav/挂载密钥" />
+            <button id="quark-browse" class="sm" disabled>连接并选择内容</button>
+          </div>
+        </div>
+        <div id="quark-picker" hidden>
+          <div id="quark-tree">
+            <div class="row">
+              <button id="quark-up" class="secondary sm">上一级</button>
+              <bdi id="quark-path" aria-live="polite"></bdi>
+              <label class="quark-current"><input type="checkbox" id="quark-current" data-kind="folders" /><span id="quark-current-label"></span></label>
+            </div>
+            <p>点击文件夹名称进入下一级，点击视频名称可单独选中。勾选文件夹会包含其中及下级目录的所有视频。</p>
+            <input type="search" id="quark-filter" placeholder="筛选当前目录中的文件夹和视频" aria-label="筛选当前目录中的文件夹和视频"
+              autocomplete="off" spellcheck="false" autocapitalize="off" hidden />
+            <div id="quark-list" role="group" aria-label="网盘文件夹和视频"></div>
+            <p id="quark-empty" hidden>当前目录没有子文件夹或视频。</p>
+            <p id="quark-no-match" hidden>没有匹配的文件夹或视频。</p>
+            <div id="quark-selected" class="quark-chips" role="group" aria-label="已选文件夹和视频"></div>
+            <p id="quark-merged" hidden>已合并重复选择。取消勾选上级文件夹，可恢复之前选中的子文件夹和视频。</p>
+          </div>
+          <div class="row settings-actions">
+            <span id="quark-selection-count" class="small-note" aria-live="polite"></span>
+            <button id="quark-choose" class="sm" disabled>保存选择</button>
+          </div>
+        </div>
+      </div>
+      <div id="quark-note" role="status"></div>
+      <button id="quark-retry" class="secondary sm" hidden>↻ 重试</button>
+      <progress id="quark-meter" class="settings-meter" aria-labelledby="quark-note" hidden></progress>
+    </section>
     <section class="settings-card whole">
       <h3>海报与影视资料</h3>
       <p>按片名和年份向 TMDB 查询，视频留在本机。密钥保存在这台 Mac 的插件数据目录中。</p>
@@ -147,5 +212,23 @@
 
     <!-- options -->
     <!-- credits -->
+  </div>
+</dialog>
+
+<dialog id="quark-login" aria-labelledby="quark-login-title" aria-describedby="quark-login-guide quark-login-privacy">
+  <button id="quark-login-close" class="secondary round" aria-label="取消" autofocus></button>
+  <h2 id="quark-login-title">连接夸克网盘</h2>
+  <p id="quark-login-guide">用手机夸克 App 扫码，确认登录夸克网盘网页版。</p>
+  <p id="quark-login-migration" hidden>请使用原来的夸克账号，以沿用已选内容和播放记录。</p>
+  <div id="quark-code">
+    <img id="quark-qr" aria-label="夸克登录二维码" alt="" draggable="false" referrerpolicy="no-referrer" hidden />
+    <span id="quark-login-symbol" aria-hidden="true"></span>
+  </div>
+  <div id="quark-login-status" role="status"></div>
+  <button id="quark-login-refresh" class="secondary sm" disabled>刷新二维码</button>
+  <div class="quark-privacy">
+    <label><input type="checkbox" id="quark-remember" aria-describedby="quark-login-privacy" autocomplete="off" />
+      <span>保存登录信息到 macOS 钥匙串</span></label>
+    <p id="quark-login-privacy"></p>
   </div>
 </dialog>

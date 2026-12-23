@@ -52,6 +52,7 @@ function setUILanguage(p) {
   document.title = 'IINA-MediaHub';
   for (const update of uiLabels) update();
   syncKeyField();
+  renderQuark();
   $('toggle-report').textContent = tr($('report').hidden ? '查看日志' : '隐藏日志');
   $('frame-note').textContent = '';
   $('clear-frames').cancelConfirm();

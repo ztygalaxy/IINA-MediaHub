@@ -34,11 +34,12 @@ async function fetchOne(f) {
   }
   return before ? 'skip' : 'matched';
 }
-async function enrich(retry = true) {
+async function enrich(retry = true, includeCloud = false) {
   if (busy || loadingMeta || sourceStep || !tmdbKey) return;
   const epoch = languageEpoch,
     queue = new Map();
   for (const f of items) {
+    if (isQuark(f.path) && !includeCloud) continue;
     const k = f.mediaKey,
       rec = meta[k];
     if (f.sourceId || folderSource(f.path) || skipPath(f.path) || queue.has(k)) continue;

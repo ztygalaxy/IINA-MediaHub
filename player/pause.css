@@ -80,6 +80,7 @@ h1,
 }
 #meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   font-size: clamp(12px, 1.2vw, 16px);
   color: #fffb;

@@ -4,19 +4,25 @@ const indexFile = '@data/library-index.json';
 let savedIndex = null;
 
 function indexScope() {
-  return JSON.stringify([1, roots, excluded, overrides, sourceFolders]);
+  const scope = [1, libraryRoots(), excluded, overrides, sourceFolders];
+  if (quarkMount?.files.length) scope.push(quarkMount.files);
+  return JSON.stringify(scope);
 }
 
 function restoreIndex() {
-  if (!roots.length || lockedStores.has(EXCLUSIONS) || lockedStores.has(storagePaths.library)) return;
+  const activeRoots = libraryRoots();
+  if (!activeRoots.length || lockedStores.has(EXCLUSIONS) || lockedStores.has(storagePaths.library)) return;
   try {
     if (!iina.file.exists(indexFile)) return;
     const snapshot = JSON.parse(iina.file.read(indexFile, {}));
     if (snapshot?.scope !== indexScope() || !Array.isArray(snapshot.items)) return;
     const seen = new Set(), now = Date.now();
     for (const f of snapshot.items) {
-      if (!isPlainObject(f) || !roots.includes(f.root) || typeof f.path !== 'string' ||
-          !f.path.startsWith(f.root === '/' ? '/' : f.root + '/') || folderPath(f.path) !== f.path ||
+      if (!isPlainObject(f) || !activeRoots.includes(f.root) || typeof f.path !== 'string' ||
+          !f.path.startsWith(f.root === '/' ? '/' : f.root + '/') ||
+          (isQuark(f.path)
+            ? !quarkAllowed(quarkMount, f.root, f.path) || !quarkVideo(f.path.slice(f.root.length + 1))
+            : folderPath(f.path) !== f.path) ||
           skipPath(f.path) || seen.has(f.path) || !VIDEO.test(apparentPath(f.path)) ||
           f.icloud !== /\.icloud$/i.test(f.path) || !['films', 'series'].includes(f.kind) ||
           f.category !== (overrides[f.path] || f.kind) ||
@@ -51,7 +57,7 @@ async function recordAdditions(files, offline, current) {
     }
     if (old && offline.has(f.root)) continue; // Defer migration until the drive returns.
     f.addedAt = old ? 0 : now;
-    if (!f.icloud && !offline.has(f.root)) pending.push(f);
+    if (!f.icloud && !isQuark(f.path) && !offline.has(f.root)) pending.push(f);
   }
   // New files only need creation dates to break ties within one import.
   const stat = '/usr/bin/stat';

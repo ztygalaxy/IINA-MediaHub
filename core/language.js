@@ -163,6 +163,7 @@ function changeLanguage(d) {
 }
 async function libraryReady(data) {
   const generation = matchingGeneration;
+  restoreQuark(quarkMount);
   requestHiddenTitleBar();
   if (data?.locale) {
     // Region and preferred language may differ on macOS. Prefer the first
@@ -175,7 +176,7 @@ async function libraryReady(data) {
     } catch (_) {}
     setLanguage(languageMode, device);
   } else send();
-  if (roots.length) {
+  if (roots.length || quarkMount) {
     const scanned = await scan(true);
     if (scanned && !refreshing) await autoMatchSources(generation);
   } else if (iina.file.exists(MISSING_STORE)) checkMissingCache();
@@ -198,7 +199,7 @@ function updateMenu() {
       () => {
         win.open();
         requestHiddenTitleBar();
-        if (roots.length) scan();
+        if (roots.length || quarkMount) scan();
         else send();
       },
       { keyBinding: 'Alt+Meta+l' },
