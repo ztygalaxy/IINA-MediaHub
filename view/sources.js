@@ -116,7 +116,7 @@ function showSourceReview({ folder, codes }) {
       next.disabled = page + 1 === pages;
       actions.append(prev, el('small', '', (page + 1) + ' / ' + pages), next);
     }
-    preview.replaceChildren(el('p', '', tr('本次只向 R18.dev 发送以下番号。移除条目不影响下次自动匹配。')), list, actions);
+    preview.replaceChildren(el('p', '', tr('只向 R18.dev 发送以下番号及对应的内容 ID。移除条目不影响下次自动匹配。')), list, actions);
     preview.hidden = false;
     preview.scrollIntoView({ block: 'nearest' });
   }

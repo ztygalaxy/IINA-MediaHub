@@ -53,9 +53,23 @@
   margin-left: auto;
   width: 13px;
 }
-.tile-menu [aria-checked="false"] svg {
+.tile-menu :is([aria-checked="false"], [aria-selected="false"]) svg {
   visibility: hidden;
 }
-.tile-menu [aria-checked="true"] svg {
+.tile-menu :is([aria-checked="true"], [aria-selected="true"]) svg {
   color: var(--accent);
+}
+.select-menu {
+  position: fixed;
+  z-index: 112;
+  max-width: min(360px, 100vw - 16px);
+}
+.select-menu button {
+  font-size: 14px;
+  gap: 7px;
+  padding: 7px 9px;
+}
+select[aria-expanded="true"] {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }

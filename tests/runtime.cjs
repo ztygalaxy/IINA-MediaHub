@@ -616,6 +616,48 @@ test('a mixed series never borrows a hidden episode for the poster, search or re
   assert.equal(run("active='extra';visibleCards()[0].path"), 'e0');
 });
 
+test('recently added ranks the latest visible episode without changing the representative or resume point', () => {
+  const search = { value: '' };
+  const run = libraryView({ document: { addEventListener() {}, getElementById: () => search } });
+  run(`categories = [{id:'series'}, {id:'films'}, {id:'hidden',showOnHome:false}];
+    const episode = (n, addedAt, category = 'series') => ({
+      category, kind:'series', title:'Show', path:'e'+n, mediaKey:'show', episodeNumber:n, addedAt
+    });
+    const film = (path, addedAt, createdAt) => ({ category:'films', title:path, path, mediaKey:path,
+      addedAt, createdAt });
+    items = [episode(1,5), episode(2,40), episode(3,90,'hidden'), film('Alpha',30,10),
+      film('Zulu',30,20), film('New',50), film('Unknown'), film('Beta',30,10)];
+    watch = { e1:{ position: 60, duration: 300, updatedAt: 200 } };
+    meta = { Unknown: {id:42, year:'2026', cachedAt:999} };
+    buildGroups();
+    const order = () => visibleCards().map(f=>f.path).join(',')`);
+  assert.equal(run('order().split(",")[0]'), 'Unknown');
+  assert.equal(run("sortOrder='added-desc'; order()"), 'New,e1,Zulu,Alpha,Beta,Unknown');
+  assert.equal(run("viewingChoice(groupFor(items[0])).target.path"), 'e1');
+  assert.equal(run("active='films'; order()"), 'New,Zulu,Alpha,Beta,Unknown');
+  assert.equal(run("active='hidden'; order()"), 'e3');
+  assert.equal(run("active='all'; sortOrder='title-asc'; order()"), 'Alpha,Beta,New,e1,Unknown,Zulu');
+});
+
+test('select lists fit above or below their controls without covering the trigger', () => {
+  const run = libraryView();
+  for (const [width, height] of [[1280, 800], [480, 360], [320, 240]]) {
+    for (const top of [8, Math.round(height / 2) - 22, height - 52]) {
+      const anchor = { top, bottom: top + 44, left: width - 118 };
+      const menu = { style: {},
+        get offsetHeight() { return Math.min(290, parseFloat(this.style.maxHeight) || Infinity); },
+        get offsetWidth() { return this.offsetHeight < 290 ? 221 : 204; },
+      };
+      run('placeSelectMenu')(menu, anchor, width, height);
+      const x = parseFloat(menu.style.left), y = parseFloat(menu.style.top), bottom = y + menu.offsetHeight;
+      assert(x >= 8 && x + menu.offsetWidth <= width - 8);
+      assert(y >= 8 && bottom <= height - 8);
+      assert(bottom <= top - 6 || y >= anchor.bottom + 6);
+      assert(parseFloat(menu.style.maxHeight) > 0);
+    }
+  }
+});
+
 test('the home banner uses decoded cover proportions and ignores stale image loads', () => {
   const run = libraryView();
   run(`
@@ -2330,6 +2372,82 @@ test('R18.dev rejects conflicting IDs, foreign images and does not send lookup e
   assert.doesNotMatch(JSON.stringify(events), /dvd_id=|combined=/);
 });
 
+const r18Base = 'https://r18.dev/videos/vod/movies/detail/-/';
+const fallbackDetails = {
+  dvd_id: null, content_id: '1nhdtc00042', maker_id: 40001, title_ja: 'Example',
+  jacket_full_url: 'https://pics.dmm.co.jp/digital/video/1nhdtc00042/1nhdtc00042pl.jpg',
+};
+
+test('R18.dev uses one verified content ID after a returned or rejected 404 and reuses the result', async () => {
+  const files = ['/Media/A/Private [nhdtc_042].mp4', '/Media/A/NHDTC-042.mkv'];
+  for (const reject of [false, true]) {
+    const { handlers, run, iina, urls, storage } = automaticSourceFixture(files);
+    iina.http.get = async url => {
+      urls.push(url);
+      if (url.includes('dvd_id=')) {
+        if (reject) throw { statusCode: 404 };
+        return { statusCode: 404 };
+      }
+      return { statusCode: 200, data: JSON.stringify(fallbackDetails) };
+    };
+    await handlers.ready();
+    assert.deepEqual(urls, [r18Base + 'dvd_id=NHDTC-042/json', r18Base + 'combined=1nhdtc00042/json',
+      fallbackDetails.jacket_full_url]);
+    assert(run('items.every(f => sourceRecord(f).title === "Example" && sourceArtwork(f).src)'));
+    const cache = JSON.parse(storage['@data/provider-titles.json']);
+    assert.deepEqual(Object.keys(cache), ['jp:NHDTC-042']);
+    assert.equal(cache['jp:NHDTC-042'].covered, true);
+    assert.deepEqual(cache['jp:NHDTC-042'].cast, []);
+    const next = automaticSourceFixture(files, storage);
+    await next.handlers.ready();
+    assert.deepEqual(next.urls, []);
+  }
+});
+
+test('R18.dev rejects inconsistent fallback details before downloading or replacing cached metadata', async () => {
+  const folder = '/Media/A', codes = ['NHDTC-042'];
+  const { handlers, iina, run, storage, urls } = automaticSourceFixture([folder + '/NHDTC-042.mp4'], {
+    '@data/provider-titles.json': JSON.stringify({ 'jp:NHDTC-042': { title: 'Saved' } }),
+  });
+  await run('scan()');
+  for (const change of [
+    { content_id: '1nhdtc00043' }, { content_id: null }, { dvd_id: 'NHDTC-043' },
+    { dvd_id: 'NHDTC-00042' }, { maker_id: 1 }, { maker_id: null },
+    { jacket_full_url: fallbackDetails.jacket_full_url.replace('042pl', '043pl') },
+    { jacket_full_url: fallbackDetails.jacket_full_url.replace('pics.dmm.co.jp', 'example.org') },
+    { title_ja: '' },
+  ]) {
+    iina.http.get = async url => {
+      urls.push(url);
+      if (url.includes('dvd_id=')) throw { statusCode: 404 };
+      return { statusCode: 200, data: { ...fallbackDetails, ...change } };
+    };
+    await handlers['source-match']({ folder, codes });
+    assert.deepEqual(urls.splice(0), [r18Base + 'dvd_id=NHDTC-042/json', r18Base + 'combined=1nhdtc00042/json']);
+    assert.equal(run('sourceRecord(items[0]).title'), 'Saved');
+    assert.equal(JSON.parse(storage['@data/provider-titles.json'])['jp:NHDTC-042'].title, 'Saved');
+  }
+});
+
+test('R18.dev does not guess on bad responses, competing IDs, unknown series or ambiguous digit widths', async () => {
+  for (const response of [{ statusCode: 503 }, { statusCode: 429 }, Error('offline'),
+    { statusCode: 200, data: 'null' }, { statusCode: 200, data: { dvd_id: 'OTHER-042', content_id: 'valid' } }]) {
+    const { handlers, iina, urls, storage } = automaticSourceFixture(['/Media/A/NHDTC-042.mp4']);
+    iina.http.get = async url => {
+      urls.push(url);
+      if (response instanceof Error || response.statusCode === 429) throw response;
+      return response;
+    };
+    await handlers.ready();
+    assert.deepEqual(urls, [r18Base + 'dvd_id=NHDTC-042/json']);
+    if (response.statusCode !== 200) assert.equal(storage['@data/provider-titles.json'], undefined);
+  }
+  const codes = ['OTHER-042', 'NHDTC-0042', 'NHDTC-00042'];
+  const { handlers, urls } = automaticSourceFixture(codes.map(code => '/Media/A/' + code + '.mp4'));
+  await handlers.ready();
+  assert.deepEqual(urls.sort(), codes.map(code => r18Base + 'dvd_id=' + code + '/json').sort());
+});
+
 test('adding a source preserves movie edits, uses a small pause snapshot and deletes temporary artwork', async () => {
   const path = '/Private/Sample 2021.mp4', cover = '/Private/Sample 2021.jpg';
   const { handlers, player, run, storage, urls } = sourceFixture([path, cover], { [cover]: true });
@@ -2410,4 +2528,100 @@ test('the provider cache uses the existing missing-file grace period and keeps t
   assert.equal(storage[file], undefined);
   assert.equal(JSON.parse(storage['@data/provider-titles.json'])[key], undefined);
   assert.equal(JSON.parse(storage['@data/catalog.json']).sources['/Private'], 'jp');
+});
+
+test('date added survives reclassification, iCloud hydration, manual folder scans and restart', async () => {
+  const folder = '/Media/A', files = [folder + '/.Movie.mp4.icloud', '/Media/B/Other.mp4'];
+  const { run, storage, handlers } = automaticSourceFixture(files);
+  run('Date.now = () => 10000');
+  await run('scan()');
+  files[0] = folder + '/Movie.mp4';
+  run('Date.now = () => 20000');
+  await run('scan()');
+  await handlers['category-add']({ name: 'Test' });
+  await handlers['item-category']({ category: run('categories.at(-1).id'), paths: [files[0]] });
+  assert(run('items.every(f => f.addedAt === 10000 && !f.icloud)'));
+  files.push(folder + '/New.mp4');
+  await handlers['source-review']({ folder });
+  const next = automaticSourceFixture(files, storage);
+  const dates = () => next.run('items.map(f => f.addedAt).sort().join(",")');
+  assert.equal(dates(), '10000,10000,20000');
+  next.iina.utils.exec = async () => ({ status: 1, stdout: '' });
+  await next.handlers.ready();
+  assert.equal(dates(), '10000,10000,20000');
+});
+
+test('separate imports on an online drive keep their dates while another drive is offline', async () => {
+  const { iina, run, handlers, storage } = setup();
+  const files = [];
+  let offline = false;
+  iina.utils.exec = async (_, [root]) => root === '/Drive'
+    ? { status: Number(offline), stdout: offline ? '' : '/Drive/Original.mp4\0' }
+    : { status: 0, stdout: files.join('\0') + '\0' };
+  run('Date.now = () => 1000');
+  await handlers['add-path']('/Drive');
+  offline = true;
+  run('Date.now = () => 2000');
+  files.push('/Local/First.mp4');
+  await handlers['add-path']('/Local');
+  run('Date.now = () => 3000');
+  files.push('/Local/Second.mp4');
+  await handlers.scan();
+  const next = setup(storage);
+  next.iina.utils.exec = iina.utils.exec;
+  await next.handlers.ready();
+  assert.equal(next.run('indexed("/Drive/Original.mp4").addedAt'), 1000);
+  assert.equal(next.run('indexed("/Local/First.mp4").addedAt'), 2000);
+  assert.equal(next.run('indexed("/Local/Second.mp4").addedAt'), 3000);
+});
+
+test('creation dates break ties within a new batch and migrate old indexes just once', async () => {
+  const files = ['/Demo/雪 $1.mkv', '/Demo/Second.mp4', '/Demo/.Cloud.mov.icloud'];
+  const key = '@data/library-index.json', stat = '/usr/bin/stat', calls = [];
+  function fixture(storage) {
+    const hub = sourceFixture(files, { [stat]: true, ...storage });
+    const find = hub.iina.utils.exec;
+    hub.iina.utils.exec = async (cmd, args) => {
+      if (cmd !== stat) return find(cmd, args);
+      calls.push([...args]);
+      return { status: 0, stdout: '2\n3\n' };
+    };
+    return hub;
+  }
+  const first = fixture();
+  first.run('Date.now = () => 10000');
+  await first.handlers['add-path']('/Demo');
+  assert.deepEqual(calls.splice(0), [['-q', '-f', '%B', ...files.slice(0, 2)]]);
+  assert(first.run('items.every(f => f.addedAt === 10000)'));
+  assert.equal(first.run('indexed("/Demo/雪 $1.mkv").createdAt'), 2000);
+  const snapshot = JSON.parse(first.storage[key]);
+  for (const f of snapshot.items) { delete f.addedAt; delete f.createdAt; }
+  const legacy = fixture({ ...first.storage, [key]: JSON.stringify(snapshot) });
+  await legacy.handlers.ready();
+  assert.equal(calls.length, 1);
+  const next = fixture(legacy.storage);
+  assert.equal(next.run('indexed("/Demo/雪 $1.mkv").addedAt'), 2000);
+  assert.equal(next.run('indexed("/Demo/Second.mp4").addedAt'), 3000);
+  assert.equal(next.run('items.find(f => f.icloud).addedAt'), 0);
+  files.push('/Demo/New.mkv');
+  await next.handlers.ready();
+  assert(next.run('indexed("/Demo/New.mkv").addedAt > 3000'));
+  assert.equal(calls.length, 1);
+});
+
+test('creation time batches stay bounded and ignore partial or failed stat results', async () => {
+  const files = Array.from({ length: 600 }, (_, i) => '/Demo/Movie-' + i + '.mkv');
+  const { run, handlers, iina } = sourceFixture(files, { '/usr/bin/stat': true });
+  const find = iina.utils.exec, sizes = [];
+  iina.utils.exec = async (cmd, args) => {
+    if (cmd !== '/usr/bin/stat') return find(cmd, args);
+    sizes.push(args.length - 3);
+    if (sizes.length === 1) return { status: 0, stdout: '2\n3\n' };
+    throw Error('stat unavailable');
+  };
+  await handlers['add-path']('/Demo');
+  assert.deepEqual(sizes, [512, 88]);
+  assert(run('items.length === 600 && items.every(f => f.addedAt > 0 && !f.createdAt)'));
+  await run('scan()');
+  assert.equal(sizes.length, 2);
 });

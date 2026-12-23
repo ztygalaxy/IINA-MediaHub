@@ -161,6 +161,7 @@ function bindNavigation() {
   loadToolbar();
   bindWall();
   bindTileMenu();
+  bindSelectMenus();
   $('overlay').onclick = (e) => {
     if (e.target === $('overlay')) closeDetail();
   };

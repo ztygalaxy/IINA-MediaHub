@@ -24,14 +24,31 @@
     const m = /^([A-Z]{2,8})[-_]?(\d{3,5})$/i.exec(text(value));
     return !!m && m[1].toUpperCase() + '-' + m[2] === code;
   }
-  async function lookup(code, get) {
-    if (!/^[A-Z]{2,8}-\d{3,5}$/.test(code)) return null;
-    const base = '/videos/vod/movies/detail/-/';
-    const entry = await get('r18.dev', base + 'dvd_id=' + code + '/json');
+  const base = '/videos/vod/movies/detail/-/';
+  async function details(code, entry, get) {
     const cid = text(entry?.content_id);
     if (!/^[a-z0-9_-]{3,64}$/i.test(cid) || (entry.dvd_id && !sameCode(entry.dvd_id, code))) return null;
     const m = await get('r18.dev', base + 'combined=' + cid + '/json');
     if (!sameCode(m?.dvd_id, code) || (m.content_id && m.content_id !== cid)) return null;
+    return m;
+  }
+  async function fallbackDetails(code, get) {
+    // Only use verified series formats. Padding arbitrary digit widths can alias different IDs.
+    const match = /^NHDTC-(\d{3})$/.exec(code);
+    if (!match) return null;
+    const cid = '1nhdtc00' + match[1];
+    const m = await get('r18.dev', base + 'combined=' + cid + '/json');
+    // Some Natural High records have a null DVD ID. Require the maker and exact jacket path too.
+    if (m?.content_id !== cid || m.maker_id !== 40001 ||
+        (m.dvd_id !== null && !sameCode(m.dvd_id, code)) ||
+        m.jacket_full_url !== 'https://pics.dmm.co.jp/digital/video/' + cid + '/' + cid + 'pl.jpg') return null;
+    return m;
+  }
+  async function lookup(code, get) {
+    if (!/^[A-Z]{2,8}-\d{3,5}$/.test(code)) return null;
+    const entry = await get('r18.dev', base + 'dvd_id=' + code + '/json');
+    const m = entry === null ? await fallbackDetails(code, get) : await details(code, entry, get);
+    if (!m) return null;
     return {
       title: text(m.title_ja) || text(m.title_en) || text(m.title_en_uncensored),
       originalTitle: text(m.title_en), year: year(m.release_date),

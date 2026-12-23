@@ -37,6 +37,8 @@ You need macOS 13 or later and [IINA](https://iina.io/) with plugins enabled. Op
 
 To keep a category off Home and out of Favorites, select it in **Settings → Categories** and turn off **Show on Home**. Its titles are still available in that category’s tab. Favorites and playback progress are preserved. Use **Edit Details** to move a title into the category.
 
+Choose **Filter → Sort by → Recently added** to see new additions first. A show moves up when a new episode appears in the current tab. For older libraries, MediaHub estimates missing dates from file creation times and lists titles with unknown dates last.
+
 For adult videos, enable **Settings → Adult Content → Automatically match artwork and cast** and click **Add Folder** for each folder. At startup and on refresh, MediaHub checks local NFO files and posters first, then looks up missing details on R18.dev by ID. These folders skip TMDB. Use **Match Manually** to retry specific IDs. See the [folder setup guide](./providers/README.md).
 
 The interface follows your system language by default. You can choose English or Chinese in Settings. This also changes the language of TMDB metadata and the pause overlay. Local NFO text keeps its original language.
@@ -54,7 +56,7 @@ Drag an empty part of the top bar to move the library window. Double-click there
 ## Privacy and permissions
 
 - **File system** access lets MediaHub scan selected folders and store progress, edits and artwork on this Mac. Excluded folders are skipped during indexing, frame capture and automatic lookups.
-- **Network** access lets MediaHub query TMDB by title, year or ID and download artwork. When adult matching is on, MediaHub sends only the IDs extracted from filenames in the selected folders to R18.dev. Covers can load from its listed image hosts. Videos, paths and NFO files stay on your Mac. The TMDB key is stored in plain text in `access.json`. Keep this file private.
+- **Network** access lets MediaHub query TMDB by title, year or ID and download artwork. When adult matching is on, MediaHub extracts catalog numbers from filenames in the selected folders. It sends only these numbers and their content IDs to R18.dev. Covers can load from its listed image hosts. Videos, paths and NFO files stay on your Mac. The TMDB key is stored in plain text in `access.json`. Keep this file private.
 - **Video overlay** access displays details when you pause. You can change the delay or disable the overlay. Automatic identification of videos outside the library has its own switch.
 
 > If you enable **Show only the library when IINA starts**, turn it off before disabling or uninstalling MediaHub. This restores your previous IINA startup action.

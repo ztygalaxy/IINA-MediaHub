@@ -122,13 +122,23 @@ function sourceArtwork(f) {
 async function fetchSource(f, key, current) {
   const provider = providers.get(f.sourceId);
   const get = async (host, path) => {
-    if (!current() || !provider.domains.includes(host) || !/^\/[A-Za-z0-9/_=.-]+$/.test(path)) return null;
-    const r = await iina.http.get('https://' + host + path, { headers: { Accept: 'application/json' } });
-    if (!current() || Number(r.statusCode) === 404) return null;
+    if (!current() || !provider.domains.includes(host) || !/^\/[A-Za-z0-9/_=.-]+$/.test(path)) return;
+    // Reserve null for a confirmed miss. IINA rejects non-2xx responses.
+    let r;
+    try {
+      r = await iina.http.get('https://' + host + path, { headers: { Accept: 'application/json' } });
+    } catch (error) {
+      if (Number(error?.statusCode) !== 404) throw error;
+      r = error;
+    }
+    if (!current()) return;
+    if (Number(r.statusCode) === 404) return null;
     if (Number(r.statusCode) !== 200) throw Error();
-    return typeof r.data === 'string' ? JSON.parse(r.data) : r.data;
+    const data = typeof r.data === 'string' ? JSON.parse(r.data) : r.data;
+    if (!isPlainObject(data)) throw Error();
+    return data;
   };
-  // Only the normalized identifier crosses the provider boundary.
+  // The provider receives only the normalized ID, never the filename or path.
   const result = await provider.lookup(sourceCode(f), get);
   if (!current()) return;
   if (!result?.title || !validSourceData(result)) {
@@ -216,6 +226,10 @@ async function reviewSourceFolder({ folder }) {
       else kept.push(f);
     }
     indexDirectory(paths, root, new Set(), files);
+    const active = () => matchingEnabled(sourceFolders[folder], generation) && !busy && items === previous;
+    await recordAdditions(files, unavailableRoots, active);
+    if (!matchingEnabled(sourceFolders[folder], generation)) return;
+    if (busy || items !== previous) return failed();
     for (const f of files) if (!prior.has(f.path)) added.add(sourceCode(f));
     items = sortInventory(kept.concat(files));
     if (items.length) errors = errors.filter(message => message !== tr(emptyLibraryMessage));

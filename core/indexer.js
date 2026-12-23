@@ -215,6 +215,8 @@ async function rebuildIndex() {
     }
   }
   groupNumberedSeries(result);
+  await recordAdditions(result, incomplete, () => !scanAgain);
+  if (scanAgain) return;
   items = sortInventory(result.filter((f) => !skipPath(f.path)));
   unavailableRoots = incomplete;
   if (!items.length && roots.length && !excluded.length && !errors.length)

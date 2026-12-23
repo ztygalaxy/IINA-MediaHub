@@ -152,16 +152,44 @@ body select {
     max-width: 100%;
   }
 }
-@container (max-width:520px) {
+@container (max-width:560px) {
   #iina-cinema .cin .filter-group {
+    width: 100%;
     display: grid;
-    grid-template-columns: auto 1fr;
-    gap: 9px;
+    grid-template-columns: 1.35fr 1fr auto;
+    gap: 6px 9px;
+  }
+  #iina-cinema .cin .filter-group label {
+    grid-row: 1;
   }
   #iina-cinema .cin #year-filter,
   #iina-cinema .cin #sort {
+    grid-row: 2;
+    min-width: 0;
     width: 100%;
-    max-width: none;
+  }
+  #iina-cinema .cin #clear-filters {
+    grid-area: 2 / 3;
+  }
+}
+@container (max-width:410px) {
+  #iina-cinema .cin .filter-group {
+    grid-template-columns: 1.35fr 1fr;
+  }
+  #iina-cinema .cin #clear-filters {
+    grid-area: 1 / 2;
+    justify-self: end;
+    height: 28px;
+    padding-inline: 10px;
+    font-size: 12px;
+  }
+  #iina-cinema .cin .filter-group label[for="year-filter"] {
+    grid-column: 2;
+    justify-self: start;
+  }
+  #iina-cinema .cin .filter-group select {
+    font-size: 13px;
+    padding-left: 9px;
   }
 }
 .file-info {

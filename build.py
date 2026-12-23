@@ -15,7 +15,7 @@ BUNDLE = CONFIG['identifier'] + '.iinaplugin'
 PROVIDERS = ('jp',)
 GLOBAL = ('storage language bridge folders series indexer index-cache nfo sources tmdb matching translations '
           'metadata retention art stills gallery seasons external credits previews cards playback startup edits start')
-VIEW = 'language catalog art home wall scenes cast versions details editor window sources tile-menu events'
+VIEW = 'language catalog art home wall scenes cast versions details editor window sources tile-menu select-menu events'
 STYLES = 'base design cinema season drag credits detail-cast language tile-menu'
 
 

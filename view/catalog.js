@@ -165,8 +165,12 @@ function* collectionGroups() {
 function hasFilters() {
   return !!$('search').value.trim() || decadeFilter !== 'all';
 }
+function newestFirst(a, b) {
+  return (b.addedAt || 0) - (a.addedAt || 0) || (b.createdAt || 0) - (a.createdAt || 0);
+}
 function visibleCards() {
   const needle = $('search').value.trim().normalize('NFKC').toLowerCase(),
+    additions = sortOrder === 'added-desc' ? new Map() : null,
     cards = [];
   for (const group of collectionGroups()) {
     const f = firstPlayable(group);
@@ -185,6 +189,8 @@ function visibleCards() {
       ];
       if (!names.join(' ').normalize('NFKC').toLowerCase().includes(needle)) continue;
     }
+    // Rank by the newest visible episode without changing which episode represents the show.
+    if (additions) additions.set(f, group.reduce((a, b) => newestFirst(a, b) > 0 ? b : a));
     cards.push(f);
   }
   const compare = new Intl.Collator(uiLocale, { numeric: true }).compare;
@@ -196,6 +202,7 @@ function visibleCards() {
         ? (f) => Number(releaseYear(f))
         : (f) => Number(!!meta[f.mediaKey]?.id);
   cards.sort((a, b) => {
+    if (additions) return newestFirst(additions.get(a), additions.get(b)) || compare(pretty(a), pretty(b));
     const names = compare(pretty(a), pretty(b));
     if (field === 'title') return order === 'desc' ? -names : names;
     const x = value(a),
