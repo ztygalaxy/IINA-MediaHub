@@ -1886,6 +1886,11 @@ test('changing files or closing while an episode lookup is pending never reopens
 function sourceFixture(files, storage = {}) {
   const hub = setup({ '@data/access.json': '{"apiKey":"regular-key"}',
     '@data/cinema-prefs.json': '{"frames":false}', ...storage });
+  // Run the serial lookup queue on a virtual clock, including Retry-After.
+  hub.run(`const sourceWaits = [], realWaitForSource = waitForSource;
+    let sourceTime = Date.now();
+    Date.now = () => sourceTime;
+    waitForSource = async ms => { sourceWaits.push(ms); sourceTime += ms; };`);
   const { iina } = hub;
   const urls = [];
   iina.http.get = async url => { urls.push(url); return { statusCode: 404 }; };
@@ -2054,8 +2059,10 @@ test('two-step API matches only the reviewed ID, merges NFO first and caches app
   await next.handlers.scan();
   assert.deepEqual(next.urls, []);
   await next.handlers['source-review']({ folder });
-  assert.deepEqual(next.events.at(-1)[1].codes, ['ABC-123']);
+  assert.deepEqual(next.events.at(-1)[1], { folder, codes: [], cached: ['ABC-123'] });
   await next.handlers['source-match']({ folder, codes: ['ABC-123'] });
+  assert.deepEqual(next.urls, []);
+  await next.handlers['source-match']({ folder, codes: ['ABC-123'], includeCached: true });
   assert.deepEqual(next.urls, [urls[0]]);
   assert.equal(next.run('sourceRecord(items[0]).cast[0].name'), 'Actor');
 });
@@ -2117,7 +2124,7 @@ test('manual review rescans only the selected rule, reads new sidecars and prese
   assert.equal(calls[0][0], folder);
   assert(calls[0].includes('/Media/A/Hidden') && calls[0].includes('/Media/A/Local'));
   assert.deepEqual(events[0][1].folderStep, { folder, scanning: true });
-  assert.deepEqual(events.at(-1), ['source-review', { folder, codes: ['ZZZ-789', 'ABC-123'] }]);
+  assert.deepEqual(events.at(-1), ['source-review', { folder, codes: ['ZZZ-789', 'ABC-123'], cached: [] }]);
   assert.deepEqual(urls, []);
   assert(run('items.every(f => f.root === "/Media")'));
   assert(run('items.find(f => f.path.endsWith("NEW-555.mp4")).sidecar.title === "Local"'));
@@ -2185,7 +2192,9 @@ test('manual lookups keep progress and partial failures with the folder even dur
   assert(updates.some(p => p.items && p.folderStep?.folder === folder));
   assert(!updates.at(-1).folderStep);
   assert(!events.some(([k]) => k === 'source-note'));
-  assert.deepEqual(events.at(-1), ['source-result', { folder, matched: 1, total: 2, failed: 1 }]);
+  assert.deepEqual(events.at(-1), ['source-result', { folder, total: 2, groups: {
+    matched: ['ABC-123'], missed: [], limited: [], failed: ['DEF-456'], unattempted: [],
+  } }]);
 });
 
 test('startup checks the live inventory without a TMDB key, de-duplicates IDs and refresh finds new files', async () => {
@@ -2373,6 +2382,130 @@ test('R18.dev rejects conflicting IDs, foreign images and does not send lookup e
 });
 
 const r18Base = 'https://r18.dev/videos/vod/movies/detail/-/';
+test('missing DVD IDs are verified by the two returned content IDs and jacket across series', async () => {
+  const { run } = automaticSourceFixture([]);
+  const provider = run('providers.get("jp")');
+  const jacket = cid => 'https://pics.dmm.co.jp/digital/video/' + cid + '/' + cid + 'pl.jpg';
+  for (const [code, cid] of [['ABC-042', 'abc00042'], ['DEF-1234', '1def01234'], ['OTHER-567', 'other567']]) {
+    const entry = { content_id: cid, images: { jacket_image: { large: ' ', large2: jacket(cid) } } };
+    const details = { content_id: cid, dvd_id: null, title_ja: 'Example', jacket_full_url: jacket(cid),
+      actresses: [{ name_kanji: 'Actor' }] };
+    const lookup = (first, second) => provider.lookup(code, (_, path) => path.includes('dvd_id=') ? first : second);
+    for (const dvd_id of [undefined, null, '']) {
+      const result = await lookup(entry, { ...details, dvd_id });
+      assert.equal(result.title, 'Example');
+      assert.equal(result.cast[0].name, 'Actor');
+      assert.equal(result.cover, jacket(cid));
+    }
+    for (const change of [{ dvd_id: 'OTHER-999' }, { content_id: null }, { content_id: 'other999' },
+      { jacket_full_url: jacket('other999') }, { jacket_full_url: jacket(cid).replace('pics.dmm.co.jp', 'example.org') }])
+      assert.equal(await lookup(entry, { ...details, ...change }), null);
+    for (const change of [{ dvd_id: 'OTHER-999' }, { maker_id: 45 }, { images: { jacket_image: { large: jacket('other999') } } }])
+      assert.equal(await lookup({ ...entry, ...change }, details), null);
+    assert.equal(await lookup({ ...entry, maker: { name: 'Studio A' } }, { ...details, maker_name_en: 'Studio B' }), null);
+    assert.equal(await lookup({ ...entry, release_date: '2025-01-01' }, { ...details, release_date: '2026-01-01' }), null);
+    for (const wrong of ['other999', 'abc0420', 'abc0042', 'zzz' + cid])
+      assert.equal(await lookup({ content_id: wrong }, { ...details, content_id: wrong, jacket_full_url: jacket(wrong) }), null);
+  }
+});
+
+test('startup retries previous unversioned misses once and leaves complete titles alone', async () => {
+  const key = '@data/provider-titles.json';
+  const files = ['/Media/A/ABC-123.mp4', '/Media/A/DEF-456.mp4'];
+  const { handlers, urls, storage, run } = automaticSourceFixture(files, {
+    [key]: JSON.stringify({ 'jp:ABC-123': { missedAt: Date.now() }, 'jp:DEF-456': {
+      title: 'Saved', cast: [{ name: 'Actor' }], covered: true,
+    } }),
+  });
+  storage[run('sourceCover("jp:DEF-456")')] = true;
+  await handlers.ready();
+  await handlers.ready();
+  assert.deepEqual(urls, [r18Base + 'dvd_id=ABC-123/json']);
+  assert.equal(JSON.parse(storage[key])['jp:DEF-456'].title, 'Saved');
+});
+
+test('lookups pace both stages and retry just the limited request, respecting both Retry-After forms', async () => {
+  const { handlers, run, iina, events, urls } = automaticSourceFixture(['/Media/A/ABC-123.mp4']);
+  run('sourceTime = 1700000000000');
+  iina.http.get = async url => {
+    urls.push(url);
+    if (urls.length === 1) return { statusCode: 200, data: { content_id: 'abc123' } };
+    if (urls.length === 2) throw { statusCode: 429, headers: { 'retry-after': '7' } };
+    if (urls.length === 3) return { statusCode: '429', headers: { 'Retry-After': new Date(1700000021000).toUTCString() } };
+    return { statusCode: 200, data: { dvd_id: 'ABC-123', title_en: 'Found' } };
+  };
+  await handlers.ready();
+  assert.deepEqual(urls, [r18Base + 'dvd_id=ABC-123/json', ...Array(3).fill(r18Base + 'combined=abc123/json')]);
+  assert.equal(run('sourceWaits.join()'), '1100,7000,12900');
+  assert.deepEqual(events.filter(([, v]) => v?.metaStep?.retrySeconds).map(([, v]) => v.metaStep.retrySeconds), [7, 13]);
+  assert.deepEqual(events.find(([name]) => name === 'source-result')[1].groups.matched, ['ABC-123']);
+});
+
+test('manual matching accounts for every ID on a sustained 429 and never caches an outage as a miss', async () => {
+  const folder = '/Media/A', codes = ['AAA-100', 'BBB-200', 'CCC-300', 'DDD-400', 'EEE-500', 'FFF-600'];
+  const { run, handlers, iina, storage, events, urls } = automaticSourceFixture(codes.map(id => folder + '/' + id + '.mp4'));
+  await run('scan()');
+  iina.http.get = async url => {
+    urls.push(url);
+    if (url.includes('AAA-100')) return { statusCode: 404 };
+    if (url.includes('BBB-200')) throw Error('private error ' + url);
+    if (url.includes('DDD-400')) throw { statusCode: 429 };
+    return { statusCode: 200, data: { content_id: 'ccc300', dvd_id: 'CCC-300', title_en: 'Found' } };
+  };
+  await handlers['source-match']({ folder, codes });
+  assert.equal(urls.length, 7);
+  assert.equal(run('sourceWaits.slice(-2).join()'), '5000,10000');
+  assert.deepEqual(events.at(-1), ['source-result', { folder, total: 6, groups: {
+    matched: ['CCC-300'], missed: ['AAA-100'], failed: ['BBB-200'], limited: ['DDD-400'], unattempted: ['EEE-500', 'FFF-600'],
+  } }]);
+  assert.deepEqual(Object.keys(JSON.parse(storage['@data/provider-titles.json'])), ['jp:AAA-100', 'jp:CCC-300']);
+  assert.doesNotMatch(JSON.stringify(events), /private error|dvd_id=|combined=/);
+});
+
+test('disabling matching interrupts a pending cooldown and never resumes that request', async () => {
+  const { run, handlers, iina, urls, storage } = automaticSourceFixture(['/Media/A/ABC-123.mp4']);
+  run('waitForSource = realWaitForSource');
+  iina.http.get = async url => { urls.push(url); throw { statusCode: 429 }; };
+  const pending = handlers.ready();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(run('sourceStep.retrySeconds'), 5);
+  await handlers['adult-matching']({ on: false });
+  await handlers['adult-matching']({ on: true });
+  await pending;
+  assert(run('!sourceStep && !cancelSourceWait'));
+  assert.equal(urls.length, 1);
+  assert.equal(storage['@data/provider-titles.json'], undefined);
+});
+
+test('a long Retry-After releases the controls and prevents early retries in a new batch', async () => {
+  const folder = '/Media/A', codes = ['ABC-123', 'DEF-456'];
+  const { run, handlers, iina, urls, events } = automaticSourceFixture(codes.map(id => folder + '/' + id + '.mp4'));
+  await run('scan()');
+  iina.http.get = async url => {
+    urls.push(url);
+    return { statusCode: 429, headers: { 'Retry-After': '300' } };
+  };
+  await handlers['source-match']({ folder, codes });
+  assert.deepEqual(events.at(-1)[1].groups.unattempted, ['DEF-456']);
+  assert.deepEqual(events.at(-1)[1].groups.limited, ['ABC-123']);
+  assert(run('!sourceStep'));
+  await handlers['source-match']({ folder, codes });
+  assert.equal(urls.length, 1);
+  assert.equal(run('sourceWaits.length'), 0);
+});
+
+test('isolated failures do not stop later lookups, three consecutive failures leave the rest unattempted', async () => {
+  const folder = '/Media/A', codes = Array.from({ length: 8 }, (_, n) => 'ABC-' + (100 + n));
+  const { run, handlers, iina, events } = automaticSourceFixture(codes.map(id => folder + '/' + id + '.mp4'));
+  await run('scan()');
+  iina.http.get = async url => ({ statusCode: /ABC-10[13]/.test(url) ? 404 : 503 });
+  await handlers['source-match']({ folder, codes });
+  const { groups } = events.at(-1)[1];
+  assert.deepEqual(groups.failed, [codes[0], codes[2], ...codes.slice(4, 7)]);
+  assert.deepEqual(groups.missed, [codes[1], codes[3]]);
+  assert.deepEqual(groups.unattempted, [codes[7]]);
+});
+
 const fallbackDetails = {
   dvd_id: null, content_id: '1nhdtc00042', maker_id: 40001, title_ja: 'Example',
   jacket_full_url: 'https://pics.dmm.co.jp/digital/video/1nhdtc00042/1nhdtc00042pl.jpg',
@@ -2439,7 +2572,7 @@ test('R18.dev does not guess on bad responses, competing IDs, unknown series or 
       return response;
     };
     await handlers.ready();
-    assert.deepEqual(urls, [r18Base + 'dvd_id=NHDTC-042/json']);
+    assert.deepEqual(urls, Array(response.statusCode === 429 ? 3 : 1).fill(r18Base + 'dvd_id=NHDTC-042/json'));
     if (response.statusCode !== 200) assert.equal(storage['@data/provider-titles.json'], undefined);
   }
   const codes = ['OTHER-042', 'NHDTC-0042', 'NHDTC-00042'];

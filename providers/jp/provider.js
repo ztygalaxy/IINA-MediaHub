@@ -25,10 +25,34 @@
     return !!m && m[1].toUpperCase() + '-' + m[2] === code;
   }
   const base = '/videos/vod/movies/detail/-/';
+  function matchesEdition(code, entry, m) {
+    // Only compare IDs the service actually returned. A numeric studio prefix
+    // and five-digit zero padding are common in content IDs.
+    const cid = entry.content_id;
+    if (m?.content_id !== cid) return false;
+    const parts = /^(?:(?:h_)?\d+)?([a-z]{2,8})[-_]?(\d{3,5})$/i.exec(cid);
+    const [series, number] = code.split('-');
+    if (!parts || parts[1].toUpperCase() !== series ||
+        (parts[2] !== number && parts[2] !== number.padStart(5, '0'))) return false;
+    const cover = text(m.jacket_full_url) || text(m.jacket_thumb_url);
+    const path = '/' + cid + '/' + cid;
+    if (!/^https:\/\/(?:pics\.dmm\.(?:co\.jp|com)|awsimgsrc\.dmm\.co\.jp)\/[a-z0-9/_.-]+$/i.test(cover) ||
+        !(cover.endsWith(path + 'pl.jpg') || cover.endsWith(path + 'ps.jpg'))) return false;
+    const jacket = entry.images?.jacket_image;
+    const images = [jacket?.large, jacket?.large2].map(text).filter(Boolean);
+    if (images.length && !images.includes(cover)) return false;
+    if (entry.maker_id != null && m.maker_id !== entry.maker_id) return false;
+    const maker = text(entry.maker?.name), studio = text(m.maker_name_en);
+    if (maker && studio && maker.toLowerCase() !== studio.toLowerCase()) return false;
+    return !entry.release_date || !m.release_date || entry.release_date === m.release_date;
+  }
   async function details(code, entry, get) {
     const cid = text(entry?.content_id);
     if (!/^[a-z0-9_-]{3,64}$/i.test(cid) || (entry.dvd_id && !sameCode(entry.dvd_id, code))) return null;
     const m = await get('r18.dev', base + 'combined=' + cid + '/json');
+    // A digital release may have a null DVD ID. Both responses must point to
+    // the same exact edition. Never pad a search ID or ignore a conflicting ID.
+    if (m && (m.dvd_id == null || m.dvd_id === '')) return matchesEdition(code, entry, m) ? m : null;
     if (!sameCode(m?.dvd_id, code) || (m.content_id && m.content_id !== cid)) return null;
     return m;
   }

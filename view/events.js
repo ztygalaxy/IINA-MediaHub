@@ -26,7 +26,9 @@ function applyProgress(data) {
   setSourceBusy(!!data.folderStep);
   syncQuarkControls();
   if (data.folderStep) renderSourceMatch(data.folderStep);
-  metaProgress = data.metaProgress || '';
+  metaProgress = data.metaStep?.retrySeconds ? sourceRetryText(data.metaStep.retrySeconds) : data.metaProgress || '';
+  if (metaStep?.automatic && $('adult-matching').checked)
+    $('source-note').textContent = metaStep.retrySeconds ? metaProgress : tr('正在按番号匹配…') + ' ' + metaStep.current + ' / ' + metaStep.total;
   renderStatus();
 }
 function updatePrefs(data) {

@@ -1,5 +1,7 @@
 const adultSourceId = 'jp';
 const sourceCacheFile = '@data/provider-titles.json';
+// Recheck pre-update misses once now that releases without DVD IDs can match.
+const sourceMissVersion = 1;
 function validSourceData(record) {
   return isPlainObject(record) &&
     ['title', 'year', 'overview', 'originalTitle', 'poster'].every(k =>
@@ -32,6 +34,7 @@ function setAdultMatching({ on }) {
   if (typeof on !== 'boolean' || on === adultMatching) return;
   matchingGeneration++;
   adultMatching = on;
+  cancelSourceWait?.();
   if (!save()) {
     adultMatching = false;
     send();
@@ -119,32 +122,76 @@ function sourceArtwork(f) {
   const key = sourceCacheKey(f);
   return key && sourceCache[key]?.covered ? jpgFrom(sourceCover(key), 'poster') : null;
 }
-async function fetchSource(f, key, current) {
-  const provider = providers.get(f.sourceId);
-  const get = async (host, path) => {
-    if (!current() || !provider.domains.includes(host) || !/^\/[A-Za-z0-9/_=.-]+$/.test(path)) return;
-    // Reserve null for a confirmed miss. IINA rejects non-2xx responses.
+// One serial queue serves both automatic and manual matching. Pace each
+// HTTP request, including the second lookup and retries across batches.
+const sourceInterval = 1100;
+let nextSourceAt = 0, cancelSourceWait;
+function waitForSource(ms) {
+  return new Promise(resolve => {
+    const timer = setTimeout(resolve, ms);
+    cancelSourceWait = () => { clearTimeout(timer); resolve(); };
+  });
+}
+function sourceRetryDelay(headers, attempt) {
+  const value = Object.entries(headers || {}).find(([k]) => k.toLowerCase() === 'retry-after')?.[1];
+  const raw = String(value ?? '').trim();
+  const delay = /^\d+$/.test(raw) ? Number(raw) * 1000 : Date.parse(raw) - Date.now();
+  return Math.max(5000 * 2 ** attempt, Number.isFinite(delay) ? delay : 0);
+}
+async function sourceJSON(url, current) {
+  for (let attempt = 0; current(); attempt++) {
+    const wait = nextSourceAt - Date.now();
+    if (wait > 0) {
+      // Keep long server cooldowns without blocking library controls for minutes.
+      if (wait > 120000) throw { statusCode: 429 };
+      if (wait > sourceInterval) {
+        sourceStep.retrySeconds = Math.ceil(wait / 1000);
+        sendProgress();
+      }
+      await waitForSource(wait);
+      cancelSourceWait = null;
+      if (!current()) return;
+      if (sourceStep.retrySeconds) {
+        delete sourceStep.retrySeconds;
+        sendProgress();
+      }
+    }
+    nextSourceAt = Date.now() + sourceInterval;
     let r;
     try {
-      r = await iina.http.get('https://' + host + path, { headers: { Accept: 'application/json' } });
+      r = await iina.http.get(url, { headers: { Accept: 'application/json' } });
     } catch (error) {
-      if (Number(error?.statusCode) !== 404) throw error;
+      // IINA can reject a non-2xx response instead of resolving it.
+      if (![404, 429].includes(Number(error?.statusCode))) throw error;
       r = error;
     }
     if (!current()) return;
-    if (Number(r.statusCode) === 404) return null;
-    if (Number(r.statusCode) !== 200) throw Error();
+    const status = Number(r.statusCode);
+    if (status === 429) {
+      nextSourceAt = Date.now() + sourceRetryDelay(r.headers, attempt);
+      if (attempt >= 2) throw { statusCode: 429 };
+      continue;
+    }
+    if (status === 404) return null;
+    if (status !== 200) throw Error();
     const data = typeof r.data === 'string' ? JSON.parse(r.data) : r.data;
     if (!isPlainObject(data)) throw Error();
     return data;
+  }
+}
+async function fetchSource(f, key, current) {
+  const provider = providers.get(f.sourceId), code = sourceCode(f);
+  const get = async (host, path) => {
+    if (!current() || !provider.domains.includes(host) || !/^\/[A-Za-z0-9/_=.-]+$/.test(path)) return;
+    return sourceJSON('https://' + host + path, current);
   };
   // The provider receives only the normalized ID, never the filename or path.
-  const result = await provider.lookup(sourceCode(f), get);
+  const result = await provider.lookup(code, get);
   if (!current()) return;
   if (!result?.title || !validSourceData(result)) {
     // Keep previous details if the service no longer has a matching record.
-    if (!sourceCache[key]?.title) sourceCache[key] = { missedAt: Date.now() };
-    return 'miss';
+    if (!sourceCache[key]?.title) sourceCache[key] = { missedAt: Date.now(), missVersion: sourceMissVersion };
+    return 'missed';
   }
   const { cover, title, year, cast, genres, originalTitle, overview } = result;
   const previous = sourceCache[key];
@@ -170,7 +217,7 @@ async function fetchSource(f, key, current) {
   return 'matched';
 }
 const sourceBatchLimit = 160;
-function sourceQueue({ folder, selected, retry = false } = {}) {
+function sourceQueue({ folder, selected, retry = false, cached, includeCached = false } = {}) {
   const queue = new Map();
   if (!matchingEnabled(adultSourceId) || sourceStep || busy || lockedStores.has(EXCLUSIONS) ||
       lockedStores.has(sourceCacheFile)) return queue;
@@ -188,11 +235,16 @@ function sourceQueue({ folder, selected, retry = false } = {}) {
       hit.covered = false;
       delete hit.checkedAt;
     }
-    // A deliberate folder lookup can retry incomplete or already matched records.
-    if (!folder && hit) {
-      if ((title || hit.title) && (local?.cast?.length || hit.cast?.length) && (local?.poster || hit.covered)) continue;
-      if (now - hit.checkedAt < MISS_TTL || (!retry && now - hit.missedAt < MISS_TTL)) continue;
+    if (hit) {
+      const complete = (title || hit.title) && (local?.cast?.length || hit.cast?.length) && (local?.poster || hit.covered);
+      if (complete && !includeCached) {
+        if (!queue.has(code)) cached?.add(code);
+        continue;
+      }
+      const recentMiss = hit.missVersion === sourceMissVersion && now - hit.missedAt < MISS_TTL;
+      if (!folder && (now - hit.checkedAt < MISS_TTL || (!retry && recentMiss))) continue;
     }
+    cached?.delete(code);
     if (!queue.has(code) || !local?.poster) queue.set(code, f);
   }
   return queue;
@@ -245,17 +297,18 @@ async function reviewSourceFolder({ folder }) {
     else sendProgress();
   }
   for (const job of [...activeCards.values()]) if (belongs(job.path)) startCard(job, true);
-  const codes = [...sourceQueue({ folder }).keys()];
+  const cached = new Set();
+  const codes = [...sourceQueue({ folder, cached }).keys()];
   codes.sort((a, b) => Number(added.has(b)) - Number(added.has(a)));
-  post('source-review', { folder, codes });
+  post('source-review', { folder, codes, cached: [...cached] });
 }
-function matchSourceFolder({ folder, codes }) {
+function matchSourceFolder({ folder, codes, includeCached }) {
   if (sourceStep || busy || loadingMeta || refreshing || typeof folder !== 'string' ||
       !matchingEnabled(sourceFolders[folder]) || !Array.isArray(codes) || !codes.length ||
       codes.length > sourceBatchLimit) return;
   // Rebuild from the current inventory. The page cannot supply arbitrary search text.
   const selected = new Set(codes);
-  const queue = sourceQueue({ folder, selected });
+  const queue = sourceQueue({ folder, selected, includeCached: includeCached === true });
   if (!queue.size) return post('source-result', { folder, total: 0 });
   return matchSources([...selected].map(code => queue.get(code)).filter(Boolean), matchingGeneration, folder);
 }
@@ -273,40 +326,47 @@ function autoMatchSources(generation, retry = false) {
 }
 async function matchSources(queue, generation, folder) {
   const active = () => matchingEnabled(adultSourceId, generation);
-  let matched = 0, failed = 0, pending = 0;
+  const remaining = new Set(queue.map(sourceCode));
+  const groups = { matched: [], missed: [], limited: [], failed: [] };
+  let failures = 0, pending = 0;
   try {
-    if (!folder) post('source-note', tr('正在按番号匹配…'));
     for (const [index, f] of queue.entries()) {
       if (!active()) break;
       const current = () => active() && folderSource(f.path) === f.sourceId &&
         !unavailableRoots.has(f.root) && indexed(f.path) === f && !f.icloud;
       if (!current()) continue;
       sourceStep = { folder, current: index + 1, total: queue.length };
+      if (!folder) sourceStep.automatic = true;
       sendProgress();
+      const code = sourceCode(f);
       try {
         const status = await fetchSource(f, sourceCacheKey(f), current);
         if (!status) continue;
-        if (status === 'matched') matched++;
+        remaining.delete(code);
+        groups[status].push(code);
+        failures = 0;
         if (++pending >= 8) {
           writeJSON(sourceCacheFile, sourceCache);
           pending = 0;
-          if (matched) sendSoon();
+          if (groups.matched.length) sendSoon();
         }
-      } catch (_) {
-        if (++failed >= 3) break;
+      } catch (error) {
+        remaining.delete(code);
+        if (Number(error?.statusCode) === 429) {
+          groups.limited.push(code);
+          break;
+        }
+        groups.failed.push(code);
+        if (++failures >= 3) break;
       }
     }
   } finally {
     sourceStep = null;
     if (pending) writeJSON(sourceCacheFile, sourceCache);
-    if (matched) {
+    if (groups.matched.length) {
       send();
       notifyPlayers();
     } else sendProgress();
-    if (active()) {
-      if (folder) post('source-result', { folder, matched, total: queue.length, failed });
-      else post('source-note', failed ? tr('部分查询失败，请稍后重试。') :
-        tr('本次匹配') + ' ' + matched + ' / ' + queue.length);
-    }
+    if (active()) post('source-result', { folder, total: queue.length, groups: { ...groups, unattempted: [...remaining] } });
   }
 }

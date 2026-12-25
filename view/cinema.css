@@ -749,11 +749,44 @@ body:has(dialog[open]) {
   flex: 1 0 100%;
   min-width: 0;
 }
-.source-feedback {
+.source-feedback, #source-note {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   color: #bdc6d6;
   padding-block: 2px 4px;
+}
+.source-breakdown {
+  line-height: 1.6;
+}
+.source-breakdown summary {
+  cursor: pointer;
+}
+.source-breakdown summary:hover {
+  color: #fff;
+}
+.source-breakdown > div {
+  display: grid;
+  grid-template-columns: 94px 1fr;
+  gap: 8px;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.source-breakdown b {
+  color: #ebedf2;
+  font-weight: 500;
+}
+.source-include {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 13px;
+  margin-bottom: 12px;
+  cursor: pointer;
+}
+.source-include input {
+  accent-color: var(--accent);
 }
 #source-preview p {
   margin: 0 0 10px;

@@ -47,9 +47,36 @@ function renderSources({ folders = {}, adultMatching = false, provider, busy: ru
     $('source-list').append(row);
   }
 }
-function renderSourceMatch({ folder, scanning, current, total, matched, failed, scanFailed }) {
+function sourceRetryText(seconds) {
+  return tr('请求受限（429），等待 {n} 秒后自动重试').replace('{n}', seconds);
+}
+function sourceBreakdown(total, groups) {
+  const rows = [
+    [tr('匹配成功'), groups.matched],
+    [tr('未找到'), groups.missed],
+    [tr('限流（429）'), groups.limited],
+    [tr('查询失败'), groups.failed],
+    [tr('未执行'), groups.unattempted],
+  ].filter(([, codes]) => codes.length);
+  const details = el('details', 'source-breakdown');
+  const summary = [tr('共 {n} 项').replace('{n}', total), ...rows.map(([name, codes]) => name + ' ' + codes.length)];
+  const warning = groups.limited.length || groups.failed.length || groups.unattempted.length;
+  details.append(el('summary', warning ? 'notice' : '', summary.join(' · ')));
+  for (const [name, codes] of rows) {
+    const line = el('div');
+    line.append(el('b', '', name), el('div', '', codes.join(english() ? ', ' : '、')));
+    details.append(line);
+  }
+  return details;
+}
+function renderSourceMatch({ folder, scanning, current, total, retrySeconds, groups, scanFailed }) {
+  if (!$('adult-matching').checked) return;
+  if (!folder && groups) {
+    $('source-note').replaceChildren(sourceBreakdown(total, groups));
+    return;
+  }
   const row = sourceRows.get(folder);
-  if (!row || !$('adult-matching').checked) return;
+  if (!row) return;
   let feedback = row.querySelector('.source-feedback');
   if (!feedback) {
     feedback = el('div', 'source-feedback');
@@ -60,13 +87,13 @@ function renderSourceMatch({ folder, scanning, current, total, matched, failed, 
   }
   const [label, meter] = feedback.children;
   const running = scanning || current !== undefined;
-  label.classList.toggle('notice', !!(failed || scanFailed));
+  label.classList.toggle('notice', !!scanFailed);
   if (scanning) label.textContent = tr('正在扫描此文件夹…');
   else if (scanFailed) label.textContent = tr('未能刷新此文件夹。请检查磁盘连接和访问权限，再刷新片库。');
   else if (!total) label.textContent = tr('没有可匹配的番号。');
-  else if (running) label.textContent = tr('正在按番号匹配…') + ' ' + current + ' / ' + total;
-  else label.textContent = tr('本次匹配') + ' ' + matched + ' / ' + total +
-    (failed ? ' · ' + tr('部分查询失败，请稍后重试。') : '');
+  else if (running) label.textContent = (retrySeconds ? sourceRetryText(retrySeconds) : tr('正在按番号匹配…')) +
+    ' ' + current + ' / ' + total;
+  else label.replaceChildren(sourceBreakdown(total, groups));
   meter.hidden = !running;
   if (running) {
     meter.setAttribute('aria-label', label.textContent);
@@ -76,20 +103,26 @@ function renderSourceMatch({ folder, scanning, current, total, matched, failed, 
     } else meter.removeAttribute('value');
   }
 }
-function showSourceReview({ folder, codes }) {
+function showSourceReview({ folder, codes, cached = [] }) {
   const row = sourceRows.get(folder);
   if (!row || !$('adult-matching').checked || matchingSource) return;
   clearSourceReview();
-  if (!codes.length) return renderSourceMatch({ folder, total: 0 });
+  if (!codes.length && !cached.length) return renderSourceMatch({ folder, total: 0 });
   row.querySelector('.source-feedback')?.remove();
   const preview = $('source-preview'), limit = 160;
   row.append(preview);
-  const pages = Math.ceil(codes.length / limit), omitted = new Set();
+  const omitted = new Set();
+  const include = el('input'), option = el('label', 'source-include');
+  include.type = 'checkbox';
+  include.onchange = () => showBatch(0);
+  option.append(include, tr('同时重查资料完整的影片（{n}）').replace('{n}', cached.length));
   function showBatch(page) {
+    const all = include.checked ? codes.concat(cached) : codes;
+    const pages = Math.ceil(all.length / limit);
     const list = el('div', 'source-codes'), actions = el('div', 'row');
-    const selected = new Set(codes.slice(page * limit, (page + 1) * limit).filter(code => !omitted.has(code)));
+    const selected = new Set(all.slice(page * limit, (page + 1) * limit).filter(code => !omitted.has(code)));
     const match = textButton('', () => {
-      send('source-match', { folder, codes: [...selected] });
+      send('source-match', { folder, codes: [...selected], includeCached: include.checked });
       clearSourceReview();
     }, 'sm');
     function update() {
@@ -116,7 +149,12 @@ function showSourceReview({ folder, codes }) {
       next.disabled = page + 1 === pages;
       actions.append(prev, el('small', '', (page + 1) + ' / ' + pages), next);
     }
-    preview.replaceChildren(el('p', '', tr('只向 R18.dev 发送以下番号及对应的内容 ID。移除条目不影响下次自动匹配。')), list, actions);
+    preview.replaceChildren(el('p', '', all.length
+      ? tr('只向 R18.dev 发送以下番号及对应的内容 ID。移除条目不影响下次自动匹配。')
+      : tr('资料已完整，无需联网匹配。')));
+    if (cached.length) preview.append(option);
+    if (all.length) preview.append(list);
+    preview.append(actions);
     preview.hidden = false;
     preview.scrollIntoView({ block: 'nearest' });
   }
