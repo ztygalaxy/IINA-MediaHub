@@ -85,7 +85,15 @@
   </div>
 </dialog>
 <div id="overlay" class="overlay" hidden></div>
-<div id="quark-wait" role="status" hidden>正在打开夸克网盘视频…</div>
+<dialog id="quark-wait" aria-labelledby="quark-wait-title" aria-describedby="quark-wait-status">
+  <div id="quark-wait-art" aria-hidden="true"></div>
+  <div class="quark-wait-copy">
+    <h3 id="quark-wait-title"></h3>
+    <p id="quark-wait-detail"></p>
+    <div id="quark-wait-status" role="status"></div>
+  </div>
+  <button id="quark-wait-close" type="button" aria-label="取消打开"></button>
+</dialog>
 <dialog id="manual-edits" aria-labelledby="manual-heading" aria-describedby="manual-fields">
   <form method="dialog">
     <h3 id="manual-heading"></h3>

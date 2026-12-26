@@ -21,6 +21,7 @@ function startHub() {
   registerCards();
   bindExclusions();
   iina.global.onMessage('watch-progress', (sample) => updateWatch(sample));
+  iina.global.onMessage('quark-opened', finishQuarkOpening);
   iina.global.onMessage('next-query', respondNext);
   const handlers = {
     ready: libraryReady,
@@ -35,6 +36,9 @@ function startHub() {
     'quark-forget': forgetQuarkLogin,
     'quark-browse': browseQuark,
     'quark-cancel': cancelQuark,
+    'quark-dismiss-opening': ({ id }) => {
+      if (id === quarkPending?.id) clearQuarkPlayback();
+    },
     'quark-connect': connectQuark,
     'quark-remove': removeQuarkItem,
     'quark-disconnect': disconnectQuark,

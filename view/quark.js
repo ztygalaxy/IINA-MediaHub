@@ -6,6 +6,61 @@ const quarkPanel = {
 };
 const quarkLogin = { sequence: 0, attempt: 0, state: '', error: '' };
 let quarkConnected = false;
+let quarkOpening, quarkOpeningTimer;
+function openingDetail(file, offset) {
+  const parts = [seasonEpisodeLabel(file) || releaseYear(file)];
+  if (offset > 0) {
+    const hours = Math.floor(offset / 3600);
+    const two = n => String(n).padStart(2, '0');
+    const time = (hours ? hours + ':' : '') + two(Math.floor(offset / 60) % 60) + ':' + two(offset % 60);
+    parts.push(english() ? 'Resume at ' + time : '从 ' + time + ' 继续');
+  }
+  return parts.filter(Boolean).join(' · ') || tr('夸克网盘');
+}
+function openingArt(file) {
+  const box = $('quark-wait-art');
+  box.replaceChildren(icon('play'));
+  const cover = isSeries(file) ? firstPlayable(groupFor(file)) || file : file;
+  // Reuse an already decoded cover or backdrop. Starting a stream must
+  // never wait for artwork or cause an additional network request.
+  const cached = artCache.get(artKey(cover, 'cover'))?.src ||
+    artCache.get(artKey(file, 'still'))?.src || artCache.get(artKey(file, 'wide'))?.src ||
+    [...artCache.values()].find(a => a.mediaKey === file.mediaKey && a.src && !a.preview)?.src;
+  if (!cached) return;
+  const img = el('img');
+  img.alt = '';
+  img.onerror = () => img.remove();
+  img.src = cached;
+  box.append(img);
+}
+function showQuarkOpening(data) {
+  const dialog = $('quark-wait');
+  const fresh = data && data.id !== quarkOpening?.id;
+  if (fresh && data.opening) return; // Already dismissed while the player was opening.
+  if (!data || fresh) {
+    clearTimeout(quarkOpeningTimer);
+    if (dialog.open) dialog.close();
+    $('quark-wait-art').replaceChildren();
+    $('quark-wait-title').textContent = $('quark-wait-detail').textContent = '';
+  }
+  quarkOpening = data;
+  if (!data) return;
+  const close = $('quark-wait-close');
+  close.title = tr(data.opening ? '隐藏提示' : '取消打开');
+  close.setAttribute('aria-label', close.title);
+  $('quark-wait-status').textContent = tr(data.opening ? '正在用 IINA 打开…' : '正在连接夸克网盘…');
+  if (!fresh) return;
+  // Never flash a dialog for a fast handoff or delay player creation.
+  quarkOpeningTimer = setTimeout(() => {
+    const file = filesByPath.get(data.path);
+    if (!file || data.id !== quarkOpening?.id) return;
+    $('quark-wait-title').textContent = pretty(file);
+    $('quark-wait-detail').textContent = openingDetail(file, data.offset);
+    openingArt(file);
+    dialog.showModal();
+  }, 180);
+}
+
 function mediaLocation(path) {
   return path.replace(/^quark:\/\/[a-f0-9]{24}\//, tr('夸克网盘') + ' / ');
 }
@@ -311,6 +366,15 @@ function quarkLoginStatus({ attempt, state, image, message, confirmAccount }) {
 }
 function bindQuark() {
   paths.folder = 'M3 19V5h7l2 3h9v11z';
+  const wait = $('quark-wait');
+  $('quark-wait-close').append(icon('close'));
+  wait.onkeydown = e => e.stopPropagation();
+  wait.oncancel = $('quark-wait-close').onclick = e => {
+    e.preventDefault();
+    if (!quarkOpening) return;
+    send('quark-dismiss-opening', { id: quarkOpening.id });
+    showQuarkOpening(false);
+  };
   const dialog = $('quark-login');
   $('quark-add').onclick = $('quark-switch').onclick = $('quark-relogin').onclick = requestQuarkLogin;
   $('quark-login-refresh').onclick = startQuarkLogin;

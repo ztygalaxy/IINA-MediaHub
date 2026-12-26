@@ -261,7 +261,7 @@ function connectHost() {
     'quark-request-login': requestQuarkLogin,
     'quark-error': quarkError,
     'quark-updated': updateQuark,
-    'quark-wait': (on) => { $('quark-wait').hidden = !on; },
+    'quark-wait': showQuarkOpening,
     'collection-error': showError,
     'play-error': showError,
     launch: renderLaunch,

@@ -101,6 +101,28 @@ $('settings-window').showModal();
 await scheduled(false, 'settings open');
 $('settings-window').close();
 await scheduled(true, 'return from settings');
+const waitCard = $('quark-wait');
+const opening = { path: files[0].path, id: 'demo', offset: 1935 };
+handlers['quark-wait'](opening);
+handlers['quark-wait'](false);
+await wait(230);
+assert(!waitCard.open, 'no flash for a fast open');
+handlers['quark-wait'](opening);
+await until(() => waitCard.open, 'Quark connecting card');
+await scheduled(false, 'pause slide while opening');
+assert($('quark-wait-title').textContent === files[0].title &&
+  $('quark-wait-detail').textContent.includes('32:15') &&
+  $('quark-wait-status').textContent.includes('夸克') &&
+  $('quark-wait-art').querySelector('img')?.naturalWidth, 'cached artwork, title and resume time');
+handlers['quark-wait']({ ...opening, opening: true });
+assert(waitCard.open && $('quark-wait-status').textContent.includes('IINA'), 'handoff keeps the card');
+$('quark-wait-close').click();
+assert(!waitCard.open && outbox.at(-1).event === 'quark-dismiss-opening' &&
+  outbox.at(-1).data.id === opening.id, 'dismiss just this request');
+handlers['quark-wait']({ ...opening, opening: true });
+await wait(220);
+assert(!waitCard.open, 'late handoff cannot reopen the card');
+await scheduled(true, 'resume after Quark');
 motion.matches = true;
 motion.dispatchEvent(new Event('change'));
 await scheduled(false, 'reduced motion');
@@ -120,4 +142,4 @@ load(files.slice(0, 1));
 await scheduled(false, 'single slide');
 load([]);
 await scheduled(false, 'empty library');
-return 'PASS: 6s interval, artwork, transitions, hover, controls, focus, dialogs, reduced motion, fallback and wrap';
+return 'PASS: Quark handoff, 6s interval, artwork, transitions, hover, controls, focus, dialogs, reduced motion, fallback and wrap';

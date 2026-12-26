@@ -135,11 +135,22 @@ function monitorPlayback() {
     }
     // A second load event can still carry the position from before the seek.
     if (!current.duration && iina.mpv.getFlag?.('seeking')) return;
+    if (openingId && path === quarkRelay[1] && (event === 'tick' || iina.core.status.paused))
+      endOpening();
     if (!current.duration && (event === 'tick' || restartKey)) event = 'loaded';
     if (Number.isFinite(seconds) && seconds > 0) current.duration = seconds;
     if (time > 0 || current.position < 3) current.position = time;
     if (event !== 'tick' || Date.now() - lastSent >= 6000) emit(event);
     next?.tick(current);
+  }
+  // Window creation precedes demuxing and buffering. Acknowledge this
+  // specific opening once, independently of duration and watch progress.
+  let openingId = quarkRelay?.[3];
+  function endOpening() {
+    if (!openingId) return;
+    const id = openingId;
+    openingId = null;
+    iina.global.postMessage('quark-opened', { id });
   }
   const loaded = () => {
     if (quarkRelay && !quarkFileSet) setQuarkFileOptions(iina.mpv.getString('path') || '');
@@ -148,6 +159,7 @@ function monitorPlayback() {
     cinemaCard.load();
   };
   const on = (name, cb) => iina.event.on(name, cb);
+  if (openingId) on('mpv.playback-restart', endOpening);
   on('iina.file-loaded', loaded);
   on('mpv.file-loaded', loaded);
   on('mpv.time-pos.changed', () => sample('tick'));
@@ -156,6 +168,7 @@ function monitorPlayback() {
     cinemaCard.pauseChanged();
   });
   function finish(event) {
+    endOpening();
     stopQuarkTimer();
     quarkFileSet = false;
     next?.reset();

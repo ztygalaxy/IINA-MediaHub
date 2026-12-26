@@ -339,14 +339,22 @@ async function disconnectQuark() {
 let quarkPending;
 function clearQuarkPlayback() {
   if (!quarkPending) return;
+  if (quarkPending.timeout != null) clearTimeout(quarkPending.timeout);
   quarkPending = null;
   post('quark-wait', false);
 }
+function finishQuarkOpening(data) {
+  if (quarkPending?.opening && data?.id === quarkPending.id) clearQuarkPlayback();
+}
 async function playQuark(f, label, prompt = true) {
   if (quarkPending?.path === f.path && quarkPending.label === label) return false;
-  const mount = quarkMount, request = { path: f.path, label };
+  clearQuarkPlayback();
+  const mount = quarkMount, id = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+  const request = { path: f.path, label, id };
+  const status = { id, path: f.path, offset: Number(label.split(':')[1]) };
+  let started = false;
   quarkPending = request;
-  post('quark-wait', true);
+  post('quark-wait', status);
   try {
     if (!quarkAllowed(mount, f.root, f.path)) throw Error('missing');
     const { url, transcoded } = await quarkRequest('play', mount, f.path.slice(quarkPrefix(mount).length));
@@ -354,18 +362,25 @@ async function playQuark(f, label, prompt = true) {
     if (!isCurrentController() || !/^http:\/\/127\.0\.0\.1:\d{1,5}\/[a-f0-9]{32}\/video\.[a-z0-9]+$/.test(url))
       throw Error('runtime');
     // The player maps only this relay URL back to the persistent virtual path.
-    const hint = label + ':quark:' + JSON.stringify([url, f.path, transcoded === true]);
-    if (iina.global.createPlayerInstance({ url, label: hint, enablePlugins: true }) !== false) return true;
-    throw Error('network');
+    const hint = label + ':quark:' + JSON.stringify([url, f.path, transcoded === true, id]);
+    request.opening = true;
+    post('quark-wait', { ...status, opening: true });
+    if (iina.global.createPlayerInstance({ url, label: hint, enablePlugins: true }) === false)
+      throw Error('network');
+    // Older player helpers may never send a readiness event. Only dismiss
+    // the library UI on timeout, never interrupt an ongoing stream.
+    if (request === quarkPending) request.timeout = setTimeout(() => finishQuarkOpening({ id }), 15000);
+    started = true;
+    return true;
   } catch (error) {
     if (request === quarkPending && mount === quarkMount) {
       if (prompt && mount?.account && error.message === 'auth') {
-        quarkResume = request;
+        quarkResume = { path: f.path, label };
         post('quark-request-login');
       } else post('play-error', quarkMessage(error.message));
     }
     return false;
   } finally {
-    if (request === quarkPending) clearQuarkPlayback();
+    if (!started && request === quarkPending) clearQuarkPlayback();
   }
 }

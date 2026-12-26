@@ -2981,10 +2981,66 @@ test('Quark playback binds only the requested relay to its persistent path and r
   t.tick(700);
   t.hooks['mpv.pause.changed']();
   assert.equal(watch().length, before);
+  h.player['quark-opened'](t.sent.find(([name]) => name === 'quark-opened')[1]);
+  assert.deepEqual(h.events.at(-1), ['quark-wait', false]);
   h.mock.relay = 'https://example.invalid/invalid';
   await h.handlers.play({ path });
   assert.equal(h.players.length, 1);
   assert.equal(h.events.at(-2)[0], 'play-error');
+  assert.deepEqual(h.events.at(-1), ['quark-wait', false]);
+});
+
+test('Quark waits for its own player, never leaks relay URLs, and stops waiting on close', async () => {
+  const h = quarkFixture();
+  await h.attach();
+  const paths = h.run('items.map(f => f.path)');
+  const waits = () => h.events.filter(([name]) => name === 'quark-wait').map(([, value]) => value);
+  await h.handlers.play({ path: paths[0] });
+  const first = waits().at(-1);
+  assert.ok(first.id && first.opening);
+  assert.deepEqual(waits()[0], { id: first.id, path: paths[0], offset: 0 });
+  assert.ok(!JSON.stringify(waits()).includes('127.0.0.1'));
+  const player = playback(h.players[0].label, true, false);
+  player.status.url = h.relay;
+  player.hooks['mpv.file-loaded']();
+  const signals = () => player.sent.filter(([name]) => name === 'quark-opened');
+  assert.equal(signals().length, 0);
+  await h.handlers.play({ path: paths[0] });
+  assert.equal(h.players.length, 1, 'no duplicate player while opening');
+  await h.handlers.play({ path: paths[1] });
+  const second = waits().at(-1);
+  assert.notEqual(second.id, first.id);
+  player.hooks['mpv.playback-restart']();
+  player.tick(2);
+  player.hooks['mpv.end-file']();
+  assert.equal(signals().length, 1);
+  assert.equal(signals()[0][1].id, first.id);
+  h.player['quark-opened'](signals()[0][1]);
+  await h.handlers['quark-dismiss-opening']({ id: first.id });
+  assert.equal(waits().at(-1), second);
+  const next = playback(h.players[1].label, true, false);
+  next.hooks['iina.window-will-close']();
+  h.player['quark-opened'](next.sent.find(([k]) => k === 'quark-opened')[1]);
+  assert.equal(waits().at(-1), false);
+});
+
+test('Quark cancellation discards a late response and suppresses a duplicate play', async () => {
+  const h = quarkFixture();
+  await h.attach();
+  const path = h.run('items[0].path');
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const exec = h.iina.utils.exec;
+  h.iina.utils.exec = async (...args) => { await gate; return exec(...args); };
+  const play = h.handlers.play({ path });
+  await h.handlers.play({ path });
+  const id = h.events.at(-1)[1].id;
+  assert.ok(id);
+  await h.handlers['quark-dismiss-opening']({ id });
+  release();
+  await play;
+  assert.equal(h.mock.requests.filter(x => x === 'play').length, 1);
+  assert.equal(h.players.length, 0);
   assert.deepEqual(h.events.at(-1), ['quark-wait', false]);
 });
 
@@ -2997,7 +3053,9 @@ test('Quark transcoded HLS keeps the same library identity and resume position',
   h.player['watch-progress']({ path, event: 'loaded', session: 'old', duration: 2000, position: 123 });
   await h.handlers.play({ path });
   const [player] = h.players;
-  assert.deepEqual(JSON.parse(player.label.split(':quark:')[1]), [h.mock.relay, path, true]);
+  const opening = h.events.findLast(([k]) => k === 'quark-wait')[1];
+  assert.equal(opening.offset, 120);
+  assert.deepEqual(JSON.parse(player.label.split(':quark:')[1]), [h.mock.relay, path, true, opening.id]);
   const t = playback(player.label, true, false);
   t.status.url = player.url;
   t.hooks.on_preloaded();
@@ -3430,6 +3488,7 @@ test('individual files are validated, listed shallowly, cached and restored only
   assert.equal(warm.players.length, 1);
   assert.match(warm.players[0].label, /^hub:297:quark:/);
   assert.equal(warm.run('quarkState().needsLogin'), false);
+  warm.player['quark-opened']({ id: JSON.parse(warm.players[0].label.split(':quark:')[1])[3] });
   warm.state.authError = true;
   await warm.handlers.play({ path });
   assert.equal(warm.run('quarkState().needsLogin'), true);
