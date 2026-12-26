@@ -22,6 +22,7 @@ let meta = {},
   watchState = {},
   misses = {};
 let overrides = {},
+  collectionFilms = new Set(),
   sourceFolders = {},
   adultMatching = false,
   tmdbKey = '',
@@ -114,6 +115,8 @@ function initializeLibrary() {
         (Array.isArray(d.categories) &&
           d.categories.every((c) => typeof c?.name === 'string' && typeof c.id === 'string'))) &&
       (d.overrides === undefined || isPlainObject(d.overrides)) &&
+      (d.collectionFilms === undefined || (Array.isArray(d.collectionFilms) &&
+        d.collectionFilms.every(p => typeof p === 'string'))) &&
       (d.sources === undefined || (isPlainObject(d.sources) &&
         Object.entries(d.sources).every(([p, id]) => folderPath(p) === p && p && typeof id === 'string' && id))),
   );
@@ -127,6 +130,7 @@ function initializeLibrary() {
     if (!categories.some((c) => c.id === id)) categories.push({ id, name, kind });
   }
   overrides = state?.overrides || {};
+  collectionFilms = new Set(state?.collectionFilms || []);
   sourceFolders = state?.sources || {};
   adultMatching = state?.adultMatching === true;
   manualMeta = readJSON(storagePaths.edits, {}, recordMap);
@@ -138,8 +142,13 @@ function initializeLibrary() {
   if (typeof credential.apiKey === 'string') tmdbKey = credential.apiKey;
   loadLocalizedStores();
 }
-function save(assignments = overrides) {
-  return writeJSON(storagePaths.library, { categories, roots, overrides: assignments, sources: sourceFolders, adultMatching });
+function save(assignments = overrides, films = collectionFilms) {
+  const state = { categories, roots, overrides: assignments, sources: sourceFolders, adultMatching };
+  const pinned = [...films].filter(p => assignments[p] && !['films', 'series'].includes(assignments[p]));
+  if (pinned.length) state.collectionFilms = pinned;
+  if (!writeJSON(storagePaths.library, state)) return false;
+  collectionFilms = new Set(pinned);
+  return true;
 }
 function saveSeasons() {
   return writeJSON(SEASON_STORE, seasonMeta);

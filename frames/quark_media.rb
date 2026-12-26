@@ -50,13 +50,16 @@ module QuarkDAV
 
     def serve(socket, method, route, range)
       sent = false
-      match = %r{\A/([a-f0-9]{32})/((?:video|\d+)\.([a-z0-9]+))\z}.match(route)
+      match = %r{\A/([a-f0-9]{32})/((?:video|\d+)\.([a-z0-9]+))(/keepalive)?\z}.match(route)
       unless match && %w[GET HEAD].include?(method) &&
+             (!match[4] || (method == 'GET' && !range && match[2].start_with?('video.'))) &&
              (!range || range.match?(/\Abytes=(?:\d{1,20}-\d{0,20}|-\d{1,20})\z/))
         return error(socket, '404 Not Found')
       end
       ctx, entry = lookup(match[1], match[2])
       return error(socket, '404 Not Found') unless entry
+      # lookup renews the whole session, including all nested HLS assets.
+      return socket.write(KEEPALIVE_REPLY) if match[4]
       ext = match[3]
       if ext == 'm3u8'
         # Only readers of this particular nested playlist wait for its fetch.
@@ -120,7 +123,9 @@ module QuarkDAV
       ctx.files[name] = entry
       @lock.synchronize do
         @sessions.delete_if { |_, s| s.expires <= now }
-        @sessions.shift while @sessions.size >= MAX_SESSIONS
+        if @sessions.size >= MAX_SESSIONS
+          @sessions.delete(@sessions.min_by { |_, s| s.expires }.first)
+        end
         ctx.expires = now + TTL
         @sessions[token] = ctx
       end

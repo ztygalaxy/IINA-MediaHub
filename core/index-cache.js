@@ -6,6 +6,7 @@ let savedIndex = null;
 function indexScope() {
   const scope = [1, libraryRoots(), excluded, overrides, sourceFolders];
   if (quarkMount?.files.length) scope.push(quarkMount.files);
+  if (collectionFilms.size) scope.push({ collectionFilms: [...collectionFilms] });
   return JSON.stringify(scope);
 }
 

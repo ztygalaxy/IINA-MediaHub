@@ -55,6 +55,28 @@ function monitorPlayback() {
       if (path.endsWith('/video.m3u8')) iina.mpv.set('file-local-options/hr-seek-demuxer-offset', '4');
     } catch (_) {}
   }
+  // Paused or fully buffered players can go longer than either relay's idle
+  // limit without a GET. Keep only this player's local route alive. Never
+  // request the video itself or generate watch progress from the timer.
+  let quarkTimer = null;
+  function stopQuarkTimer() {
+    if (quarkTimer !== null) clearInterval(quarkTimer);
+    quarkTimer = null;
+  }
+  function trackQuarkRoute() {
+    if (!quarkRelay || current?.path !== quarkRelay[1]) return stopQuarkTimer();
+    if (quarkTimer !== null) return;
+    const url = quarkRelay[0] + '/keepalive';
+    const timer = quarkTimer = setInterval(async () => {
+      if (timer !== quarkTimer) return;
+      if (getPath() !== quarkRelay[1]) return stopQuarkTimer();
+      try {
+        await iina.http.get(url, { headers: { 'Cache-Control': 'no-store' } });
+      } catch (_) {
+        // A local request can fail during a seek or shutdown. The next tick retries.
+      }
+    }, 4 * 60 * 1000);
+  }
   const next = offset === null ? null : nextController();
   if (next) {
     cinemaCard.onNext(next.choose);
@@ -122,6 +144,7 @@ function monitorPlayback() {
   const loaded = () => {
     if (quarkRelay && !quarkFileSet) setQuarkFileOptions(iina.mpv.getString('path') || '');
     sample('loaded');
+    trackQuarkRoute();
     cinemaCard.load();
   };
   const on = (name, cb) => iina.event.on(name, cb);
@@ -133,6 +156,7 @@ function monitorPlayback() {
     cinemaCard.pauseChanged();
   });
   function finish(event) {
+    stopQuarkTimer();
     quarkFileSet = false;
     next?.reset();
     emit(event);

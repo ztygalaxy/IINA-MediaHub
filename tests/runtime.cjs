@@ -1153,6 +1153,123 @@ test('picks prefer series, skip dismissed shows and cloud placeholders, then use
   assert.equal(run('picks(4)'), '');
 });
 
+test('banner mixes latest arrivals, ratings and favorites without resuming or repeating a title', () => {
+  const run = libraryView({document:{addEventListener(){}, getElementById:()=>({value:''})}});
+  run(`const now = 1700000000000;
+    categories = [{id:'films'}, {id:'private',showOnHome:false}];
+    items = ['old','great','latest','liked','watch','done','hidden','offline','cloud','disliked',
+      'other','other-copy','watch-copy','late-copy'].map(path=>({
+        path, title:path, mediaKey:path.split('-')[0], category:'films', addedAt:now-45*86400000,
+      }));
+    const file = path => items.find(f=>f.path===path);
+    file('latest').addedAt=now-200;
+    file('hidden').category='private';
+    file('offline').offline=true;
+    file('cloud').icloud=true;
+    for (const name of ['hidden','offline','cloud','disliked','watch-copy']) file(name).addedAt=now;
+    file('late-copy').mediaKey='done';
+    likes.add('liked');
+    meta.great={rating:9.2};
+    meta.old={rating:7.9};
+    watch.watch={duration:600,position:220,updatedAt:1};
+    watch.done={completed:true};
+    watch.disliked={dismissed:true};
+    buildGroups();
+    const snapshot = () => bannerPicks(visibleCards(),watching().map(x=>x.target),now);
+    const titles = () => snapshot().map(s=>s.file.mediaKey).join();
+  `);
+  assert.equal(run('snapshot().length'), 5);
+  assert.equal(run('titles().split(",").slice(0,3).join()'), 'latest,great,liked');
+  assert.equal(run('snapshot().slice(0,3).map(s=>s.reason).join()'), '最近添加,高分未看,收藏未看');
+  assert.equal(run('titles().split(",").sort().join()'), 'great,latest,liked,old,other');
+  assert.equal(run('titles()'), run('titles()'));
+  assert.equal(run('watch.watch.position'), 220);
+});
+
+test('banner shares one slot across local and cloud matches, including ranked, watched and fallback picks', () => {
+  const run = libraryView({document:{addEventListener(){}, getElementById:()=>({value:''})}});
+  run(`const now = 1700000000000;
+    items = ['local','quark://copy','new','extra','fourth','fifth'].map((path,i)=>({
+      path,mediaKey:'key'+i,title:'Film '+i,kind:'films',addedAt:now-i*100
+    }));
+    meta.key0={type:'movie',id:42,title:'夜航',year:'2025',rating:9};
+    meta.key1={type:'movie',id:42,title:'Night Crossing',year:'2025',rating:9};
+    likes.add('quark://copy');
+    buildGroups();
+    const picks = (resume=[])=>bannerPicks(items,resume,now).map(p=>p.file.path).join();
+  `);
+  assert.equal(run('picks()'), 'local,new,extra,fourth,fifth');
+  assert.equal(run('picks([items[1]])'), 'new,extra,fourth,fifth');
+  assert.equal(run('watch[items[1].path]={completed:true};picks()'), 'new,extra,fourth,fifth');
+  assert.equal(run('watch[items[1].path]={dismissed:true};picks()'), 'new,extra,fourth,fifth');
+  assert.equal(run('bannerPicks([], [items[1],items[0]],now).map(p=>p.file.path).join()'), 'quark://copy');
+  assert.equal(run('watch={local:{completed:true},"quark://copy":{completed:true}};bannerPicks(items.slice(0,2),[],now).length'), 1);
+  assert.equal(run('items.length'), 6);
+  assert(run('likes.has("quark://copy")'));
+});
+
+test('banner matches normalized display titles and keeps remakes, different media types and untitled files', () => {
+  const run = libraryView();
+  run(`items = ['one','copy','remake','show','missing1','missing2'].map(path=>({path,mediaKey:path,year:'2024'}));
+    items[2].year='1980';
+    items[3].kind='series';
+    meta.one={type:'movie',id:77,title:'Night Sky'};
+    manualMeta.copy={title:'  ＮＩＧＨＴ  sky '};
+    items[2].title='Night Sky';
+    meta.show={type:'tv',id:77,title:'Night Sky'};
+    buildGroups();`);
+  assert.equal(run('bannerPicks([],items).map(x=>x.file.path).join()'),'one,remake,show,missing1,missing2');
+});
+
+test('banner ranks a series by the newest visible episode but plays the first, falling back to resume only when needed', () => {
+  const run = libraryView({document:{addEventListener(){}, getElementById:()=>({value:''})}});
+  run(`const now=1700000000000;
+    categories=[{id:'private',showOnHome:false}];
+    items=[{path:'episode1',mediaKey:'show',episodeNumber:1,addedAt:1},
+      {path:'episode2',mediaKey:'show',episodeNumber:2,addedAt:now-100},
+      {path:'private',mediaKey:'show',episodeNumber:3,addedAt:now,category:'private'},
+      {path:'other',mediaKey:'other',episodeNumber:1,addedAt:now-120}].map(f=>({...f,kind:'series'}));
+    buildGroups();
+    const first = ()=>bannerPicks(visibleCards(),watching().map(x=>x.target),now)[0];
+  `);
+  assert.equal(run('first().file.path'), 'episode1');
+  assert.equal(run('first().reason'), '最近添加');
+  assert.equal(run('items[1].addedAt=1; first().file.path'), 'other');
+  run('watch.episode1={completed:true,updatedAt:1}; watch.other={completed:true,updatedAt:2}');
+  assert.equal(run('first().file.path'), 'episode2');
+  assert(!run('first().reason'));
+  assert.equal(run('bannerPicks([],[]).length'), 0);
+});
+
+test('banner prefers dark colors and caps bright-only covers without brightening shadows', () => {
+  const run = libraryView();
+  run(`const sample = (...colors) => {
+    const data = colors.flatMap(([count,...rgb])=>Array(count).fill([...rgb,255]).flat());
+    document.createElement = () => ({getContext:()=>({drawImage(){},getImageData:()=>({data})})});
+    const {r,g,b}=artworkTint({});
+    return [r,g,b].join();
+  }`);
+  assert.equal(run('sample([100,0,0,0],[210,255,203,39],[74,25,54,87])'),'25,54,87');
+  assert.equal(run('sample([380,250,225,55],[4,20,48,84])'), '89,80,20');
+  assert.equal(run('sample([384,31,78,255])'), '16,40,132');
+  assert.equal(run('sample([320,245,245,245],[64,5,4,9])'), ',,');
+});
+
+test('banner samples artwork once and clears neutral and unreadable hues', () => {
+  const run = libraryView();
+  run(`let samples = 0, current;
+    const media = {parentElement:{style:{setProperty(k,v){current=v}, removeProperty(){current=null}}}};
+    artworkTint = () => { samples++; return {r:60,g:105,b:235} };
+    const art = {};
+    setHeroTint(media,art);
+    setHeroTint(media,art);`);
+  assert.equal(run('current'), 'rgb(60,105,235)');
+  assert.equal(run('samples'), 1);
+  assert.equal(run('setHeroTint(media,{tint:{}}); current'), null);
+  run('setHeroTint(media,art); artworkTint=()=>{throw Error("unreadable")}; setHeroTint(media,{})');
+  assert.equal(run('current'), null);
+});
+
 test('unmatched videos fill unused rail slots only when local artwork is enabled', () => {
   const nodes = {
     search: { value: '' }, 'rail-head': { style: { setProperty() {}, removeProperty() {} } },
@@ -1172,7 +1289,7 @@ test('unmatched videos fill unused rail slots only when local artwork is enabled
     renderContinue()`);
   const cards = () => nodes['continue-list'].cards;
   assert.deepEqual(cards(), ['watching', 'local', 'matched', 'movie']);
-  assert.equal(run('focusList.map(uid).join()'), 'watching');
+  assert.equal(run('focusList.map(uid).sort().join()'), 'local,matched,movie');
   assert.equal(nodes['rail-count'].textContent, '1 部');
   run('meta.matched = {id:42}; railColumns = 3; renderContinue()');
   assert.deepEqual(cards(), ['watching', 'matched', 'local']);
@@ -1589,10 +1706,13 @@ test('an unavailable decoder is checked once across the gallery, poster and resu
 
 function playback(label = 'hub:0', preload = true, autoLoad = true) {
   const hooks = {}, listener = {}, overlay = {}, sent = [], calls = [], queue = [], seeks = [];
+  const intervals = new Map(), requests = [];
+  let timerId = 0;
   const status = { url: '/Demo/Show.S01E01.mp4', paused: false };
   let time = 0;
   const next = '/Demo/Show.S01E02.mp4';
   const iina = {
+    http: { get: async url => { requests.push(url); } },
     global: {
       getLabel: () => label,
       onMessage: (key, cb) => (listener[key] = cb),
@@ -1619,6 +1739,8 @@ function playback(label = 'hub:0', preload = true, autoLoad = true) {
   };
   vm.runInNewContext(read(info.entry), {
     iina, setTimeout(fn, ms) { if ([60, 65, 470].includes(ms)) fn(); return 1; }, clearTimeout() {},
+    setInterval(fn, ms) { intervals.set(++timerId, { fn, ms }); return timerId; },
+    clearInterval(id) { intervals.delete(id); },
   });
   const tick = (t) => { time = t; hooks['mpv.time-pos.changed'](); };
   const result = (id) => listener['next-result']({ id, path: next, info: { title: 'Show', episode: 'An episode' } });
@@ -1631,7 +1753,8 @@ function playback(label = 'hub:0', preload = true, autoLoad = true) {
     return req[1].id;
   };
   if (autoLoad) hooks['mpv.file-loaded']();
-  return { calls, hooks, listener, overlay, sent, status, tick, result, lookup, next, queue, seeks, mpv: iina.mpv };
+  return { calls, hooks, listener, overlay, sent, status, tick, result, lookup, next, queue, seeks,
+    mpv: iina.mpv, http: iina.http, intervals, requests };
 }
 
 test('play starts at zero without a seek and does not override subsequent playlist items', () => {
@@ -2890,6 +3013,45 @@ test('Quark transcoded HLS keeps the same library identity and resume position',
   assert.ok(!JSON.stringify(t.sent).includes('127.0.0.1'));
 });
 
+test('Quark keeps just the current player route alive during long pauses, independent of progress', async () => {
+  assert.equal(playback().intervals.size, 0);
+  for (const ext of ['mkv', 'mp4', 'm3u8']) {
+    const url = 'http://127.0.0.1:54892/' + 'd'.repeat(32) + '/video.' + ext;
+    const path = 'quark://' + 'a'.repeat(24) + '/private/movie.mkv';
+    const t = playback('hub:0:quark:' + JSON.stringify([url, path, ext !== 'mkv']), true, false);
+    assert.equal(t.intervals.size, 0);
+    t.status.url = url;
+    t.status.paused = true;
+    // This also needs to work for clips below the watch-history threshold.
+    if (ext === 'mp4') t.mpv.getNumber = key => key === 'duration' ? 60 : 0;
+    t.hooks['mpv.file-loaded']();
+    t.hooks['iina.file-loaded']();
+    t.hooks['mpv.pause.changed']();
+    assert.equal(t.intervals.size, 1);
+    const [{ fn, ms }] = t.intervals.values();
+    assert(ms > 0 && ms < 15 * 60000 / 2);
+    const sent = t.sent.length;
+    const get = t.http.get;
+    t.http.get = async () => { throw Error('one missed heartbeat'); };
+    await fn();
+    t.http.get = get;
+    const ticks = Math.ceil(60 * 60000 / ms);
+    for (let i = 0; i < ticks; i++) await fn();
+    assert.deepEqual(t.requests, Array(ticks).fill(url + '/keepalive'));
+    assert.equal(t.sent.length, sent);
+    assert.equal(t.seeks.length, 0);
+    t.status.paused = false;
+    t.hooks['mpv.pause.changed']();
+    if (ext === 'mp4') {
+      t.status.url = t.next;
+      t.hooks['mpv.file-loaded']();
+    } else t.hooks[ext === 'mkv' ? 'mpv.end-file' : 'iina.window-will-close']();
+    assert.equal(t.intervals.size, 0);
+    await fn();
+    assert.equal(t.requests.length, ticks);
+  }
+});
+
 test('Quark uses the literal original filename on this stream only, with or without preloading', () => {
   const url = 'http://127.0.0.1:54892/' + 'd'.repeat(32) + '/video.mp4';
   const name = '第 1 集 # %20 + [1080p].MKV';
@@ -3432,4 +3594,198 @@ test('invalid removal or write failure cannot change the existing Quark selectio
   assert.equal(h.storage['@data/quark.json'], before);
   assert.equal(h.run('items.length'), 2);
   assert.equal(h.run('quarkState().count'), 2);
+});
+
+function collectionFilm(path, category = 'films') {
+  const name = path.split('/').pop();
+  return { path, category, name, kind: 'films', mediaKey: 'movie:' + path, title: name.replace(/\.mp4$/, '') };
+}
+
+test('a numbered movie collection collapses 105 paths without changing their identity, order or visibility', () => {
+  const h = setup();
+  const numbered = Array.from({ length: 105 }, (_, i) => collectionFilm('/Demo/Travel (' + (i + 1) + ').mp4', 'personal'));
+  const files = [...numbered].reverse().concat(
+    Array.from({ length: 36 }, (_, i) => collectionFilm('/Other/Photo' + i + '.mp4', 'personal')));
+  h.run('items=' + JSON.stringify(files) + '; send()');
+  const data = h.events.at(-1)[1];
+  assert.equal(data.movieCollections.length, 1);
+  const [set] = data.movieCollections;
+  assert.equal(set.name, 'Travel');
+  assert.equal(set.automatic, true);
+  assert.deepEqual(set.paths, numbered.map(f => f.path));
+  assert.deepEqual(data.items, files);
+  const search = { value: '' };
+  const run = libraryView({ document: { addEventListener() {}, getElementById: () => search } });
+  run('items=' + JSON.stringify(data.items) + ';categories=[{id:"personal",showOnHome:false}];' +
+    'buildGroups();indexMovieCollections(' + JSON.stringify(data.movieCollections) + ')');
+  assert.equal(run('visibleCards().length'), 0);
+  assert.equal(run('active="personal";visibleCards().length'), 37);
+  assert.equal(run('const set=[...filmSets.values()][0]; currentSet=set; visibleCards().length'), 105);
+  assert.equal(run('visibleCards()[9].path'), numbered[9].path);
+  run('watch[set.paths[2]]={completed:true, updatedAt:200};watch[set.paths[3]]={duration:300,position:51,updatedAt:100}');
+  assert.equal(run('collectionDestination(set).path'), numbered[3].path);
+  assert.equal(run('groupFor(set.files[0]).length'), 1);
+  run('currentSet=null');
+  search.value = 'Travel (12)';
+  assert.equal(run('visibleCards().map(f=>f.path).join()'), numbered[11].path);
+  search.value = 'Travel';
+  assert.equal(run('visibleCards()[0].movieSet.name'), 'Travel');
+  run("likes.add(set.paths[1]); active='saved'");
+  assert.equal(run('visibleCards().length'), 0);
+  run('categories[0].showOnHome=true;buildGroups()');
+  assert.equal(run('visibleCards().map(uid).join()'), numbered[1].path);
+});
+
+test('automatic collections reject gaps, duplicates, camera labels, dates, series and split categories or folders', () => {
+  const { run } = setup();
+  const batch = (base, nums) => nums.map(i => collectionFilm('/Movies/' + base + ' (' + i + ').mp4'));
+  const files = [
+    ...batch('Short', [1, 2]), ...batch('Gaps', [1, 2, 4]), ...batch('Year', [2001, 2002, 2003]),
+    ...batch('Duplicate', [1, 2, '02', 3]), ...batch('IMG', [1, 2, 3]),
+    ...batch('Folder', [1, 2]), collectionFilm('/Other/Folder (3).mp4'),
+    ...batch('Hidden', [1, 2]), collectionFilm('/Movies/Hidden (3).mp4', 'hidden'),
+    ...batch('Serial', [1, 2, 3]).map(f => ({ ...f, kind: 'series' })),
+    ...[3, 1, 2].map(i => collectionFilm('quark://drive/旅行/日记（' + i + '）.mp4')),
+  ];
+  run('items=' + JSON.stringify(files));
+  assert.equal(run('movieCollections().map(c=>c.name).join()'), '日记');
+  assert.equal(run('movieCollections()[0].paths[0]'), 'quark://drive/旅行/日记（1）.mp4');
+  run('excluded=["/Movies"];items.push(...' + JSON.stringify(batch('Private', [1, 2, 3])) + ')');
+  assert.equal(run('movieCollections().length'), 1);
+});
+
+test('manual movie collections survive reload and offline members, refuse stale changes and preserve unrelated stores', async () => {
+  const storage = { '@data/progress.json': '{"/Demo/A.mp4":{"position":81}}',
+    '@data/edits.json': '{"movie:/Demo/A.mp4":{"title":"Local title"}}',
+    '@data/catalog.json': '{"roots":["/Demo"]}' };
+  const before = { ...storage };
+  const files = ['A', 'B', 'C', 'D'].map(n => collectionFilm('/Demo/' + n + '.mp4'));
+  const paths = files.map(f => f.path);
+  const load = (visible) => {
+    const h = setup(storage);
+    h.run('items=' + JSON.stringify(visible));
+    return h;
+  };
+  let h = load(files);
+  await h.handlers['save-collection']({ name: 'Archive', paths: paths.slice(0, 3) });
+  assert.equal(h.events.at(-1)[1].movieCollections.length, 1);
+  h = load([files[0], files[1], files[3]]);
+  const [set] = JSON.parse(h.run('JSON.stringify(movieCollections())'));
+  assert.equal(set.name, 'Archive');
+  assert.deepEqual(set.paths, paths.slice(0, 2));
+  await h.handlers['save-collection']({ ...set, previous: paths, dissolve: true });
+  assert.ok(h.events.at(-1)[1].error);
+  await h.handlers['save-collection']({ id: set.id, previous: set.paths, name: 'New', paths: [paths[0], paths[3]] });
+  h = load(files);
+  const [updated] = JSON.parse(h.run('JSON.stringify(movieCollections())'));
+  assert.equal(updated.name, 'New');
+  assert.deepEqual(updated.paths, [paths[0], paths[3], paths[2]]);
+  await h.handlers['save-collection']({ id: set.id, previous: updated.paths, dissolve: true });
+  assert.equal(load(files).run('movieCollections().length'), 0);
+  for (const [key, content] of Object.entries(before)) assert.equal(storage[key], content);
+});
+
+test('dissolving an automatic collection persists and editing one does not regenerate its old membership', async () => {
+  for (const edit of [false, true]) {
+    const storage = {};
+    const files = [1, 2, 3, 4, 5].map(n => collectionFilm('/Movies/Trip ' + n + '.mp4'));
+    const init = 'items=' + JSON.stringify(files);
+    const h = setup(storage);
+    h.run(init);
+    const [set] = JSON.parse(h.run('JSON.stringify(movieCollections())'));
+    let { id, paths } = set;
+    if (edit) {
+      await h.handlers['save-collection']({ id, previous: paths, name: 'Edited', paths: paths.slice(3) });
+      const [changed] = h.events.at(-1)[1].movieCollections;
+      assert.equal(changed.name, 'Edited');
+      assert.equal(h.run('movieCollections().length'), 1);
+      ({ id, paths } = changed);
+    }
+    await h.handlers['save-collection']({ id, previous: paths, dissolve: true });
+    const next = setup(storage);
+    next.run(init);
+    assert.equal(next.run('movieCollections().length'), 0);
+    assert.equal(next.run('items.length'), files.length);
+  }
+});
+
+test('invalid movie selection and failed writes leave collections unchanged', async () => {
+  const files = [collectionFilm('/a'), collectionFilm('/b'), collectionFilm('/c', 'private'),
+    { ...collectionFilm('/d'), kind: 'series' }];
+  const h = setup();
+  h.run('items=' + JSON.stringify(files));
+  for (const paths of [['/a'], ['/a', '/a'], ['/a', '/c'], ['/a', '/d'], ['/a', '/missing']]) {
+    await h.handlers['save-collection']({ name: 'Invalid', paths });
+    assert.ok(h.events.at(-1)[1].error);
+  }
+  h.iina.file.write = () => { throw Error('full'); };
+  await h.handlers['save-collection']({ name: 'Valid', paths: ['/a', '/b'] });
+  assert.ok(h.events.at(-1)[1].error);
+  assert.equal(h.run('movieCollections().length'), 0);
+  const broken = setup({ '@data/movie-collections.json': '{' });
+  broken.run('items=' + JSON.stringify(files));
+  await broken.handlers['save-collection']({ name: 'Valid', paths: ['/a', '/b'] });
+  assert.equal(broken.storage['@data/movie-collections.json'], '{');
+});
+
+test('moving an automatic collection keeps movie identities, order and watch state through a cold scan', async () => {
+  const paths = Array.from({length: 12}, (_, i) => '/Demo/Travel/Travel (' + (i + 1) + ').mp4');
+  const storage = {
+    '@data/catalog.json': JSON.stringify({roots:['/Demo'], categories:[{id:'archive', name:'Archive', showOnHome:false}],
+      overrides:Object.fromEntries(paths.map(p => [p, 'films']))}),
+    '@data/progress.json': JSON.stringify({[paths[0]]:{completed:true}, [paths[1]]:{position:80,duration:180}}),
+  };
+  const scan = async h => {
+    h.iina.utils.exec = async cmd => ({status:0, stdout:cmd === '/usr/bin/find' ? [...paths,'/Demo/Other.mp4'].join('\0') : ''});
+    await h.run('scan()');
+  };
+  const h = setup(storage);
+  await scan(h);
+  const [set] = JSON.parse(h.run('JSON.stringify(movieCollections())'));
+  assert.deepEqual(set.paths, paths);
+  const before = h.run('JSON.stringify(items.map(f=>[f.path,f.kind,f.mediaKey]))');
+  const progress = storage['@data/progress.json'];
+  await h.handlers['collection-category']({id:set.id, from:'films', previous:paths, category:'archive'});
+  assert.equal(h.run('movieCollections()[0].category'), 'archive');
+  assert.equal(h.run('items.filter(f=>f.category==="films").length'), 1);
+  assert.equal(storage['@data/progress.json'], progress);
+  delete storage['@data/library-index.json'];
+  const cold = setup(storage);
+  await scan(cold);
+  assert.equal(cold.run('JSON.stringify(items.map(f=>[f.path,f.kind,f.mediaKey]))'), before);
+  const [moved] = JSON.parse(cold.run('JSON.stringify(movieCollections())'));
+  assert.equal(moved.category, 'archive');
+  assert.deepEqual(moved.paths, paths);
+  await cold.handlers['collection-category']({id:moved.id, from:'archive', previous:paths, category:'films'});
+  assert.equal(cold.run('movieCollections()[0].category'), 'films');
+  assert.equal(JSON.parse(storage['@data/catalog.json']).collectionFilms, undefined);
+});
+
+test('a manual collection changes category together, keeps its identity and rejects stale or failed moves', async () => {
+  const storage = {};
+  const h = setup(storage);
+  const paths = ['/Demo/B.mp4','/Demo/A.mp4'];
+  h.run('items=' + JSON.stringify(paths.map(p => collectionFilm(p))) +
+    ';categories.push({id:"other", name:"Other"})');
+  await h.handlers['save-collection']({name:'Manual',paths});
+  const [set] = h.events.at(-1)[1].movieCollections;
+  const move = overrides => h.handlers['collection-category']({id:set.id,from:'films',category:'other',previous:paths,...overrides});
+  for (const invalid of [{previous:paths.slice(1)}, {from:'other'}, {category:'missing'}, {category:'series'}]) {
+    await move(invalid);
+    assert.equal(h.events.at(-1)[0], 'collection-error');
+  }
+  const write = h.iina.file.write;
+  h.iina.file.write = (path,value) => {
+    if (path === '@data/catalog.json') throw Error('read only');
+    write(path,value);
+  };
+  await move({});
+  assert.equal(h.events.at(-1)[0], 'collection-error');
+  assert.equal(h.run('movieCollections()[0].category'), 'films');
+  assert.equal(JSON.parse(storage['@data/movie-collections.json']).manual[0].category, 'films');
+  h.iina.file.write = write;
+  await move({});
+  assert.deepEqual(h.events.at(-1)[1].movieCollections,[{...set,category:'other'}]);
+  assert.deepEqual(JSON.parse(storage['@data/movie-collections.json']).manual,[{...set,category:'other'}]);
+  assert.deepEqual(JSON.parse(storage['@data/catalog.json']).overrides, Object.fromEntries(paths.map(p=>[p,'other'])));
 });

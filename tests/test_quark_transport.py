@@ -271,6 +271,12 @@ class QuarkTests(unittest.TestCase):
         url = result['url']
         self.assertRegex(url, r'^http://127\.0\.0\.1:\d+/[0-9a-f]{32}/video\.mp4$')
         local = build_opener(ProxyHandler({}))
+        with local.open(url + '/keepalive', timeout=3) as r:
+            self.assertEqual((r.status, r.read()), (204, b''))
+            self.assertEqual(r.headers.get('Cache-Control'), 'no-store')
+        with self.assertRaises(HTTPError) as denied:
+            local.open(Request(url + '/keepalive', headers={'Range': 'bytes=0-0'}), timeout=3)
+        self.assertEqual(denied.exception.code, 404)
         with local.open(Request(url, method='HEAD'), timeout=3) as r:
             self.assertEqual(r.headers.get('Content-Length'), str(len(CONTENT)))
         with local.open(Request(url, headers={'Range': 'bytes=32-64'}), timeout=3) as r:

@@ -254,6 +254,63 @@ class WebMediaTest(unittest.TestCase):
         self.assertEqual(statuses, ['404'] * 6 + ['200', '200', '404'])
         self.assertEqual(calls, 13)
 
+    def test_paused_players_keep_their_own_routes_without_reading_upstream(self):
+        data = self.run_ruby(r'''
+        original_url = original[:url]
+        unused = original[:url]
+        @drive.stub(URL, PROBE, Response.new(206, '0123456789', 'bytes 0-9/10'))
+        mp4 = online({'url' => URL})[:url]
+        body = "#EXTM3U\n#EXTINF:5,\npart.m4s\n#EXT-X-ENDLIST\n"
+        @drive.stub(URL, PROBE, Response.new(200, body, nil, 'application/x-mpegurl'))
+        hls = online({'url' => URL})[:url]
+        segment = File.dirname(hls) + '/0.m4s'
+        urls = [original_url, mp4, hls]
+        before = @drive.calls.length
+        1.upto(15) do |n|
+          @media.clock = n * 240
+          next if n == 4
+          urls.each do |url|
+            response = request(url + '/keepalive')
+            raise unless response.start_with?('HTTP/1.1 204') && response.include?('Cache-Control: no-store') &&
+                         response.end_with?("\r\n\r\n")
+          end
+        end
+        raise unless @drive.calls.length == before
+        expired = request(unused + '/keepalive')
+        res = [original_url, mp4].map do |url|
+          @drive.stub(URL, 'bytes=7-', Response.new(206, '789', 'bytes 7-9/10'))
+          request(url, 'bytes=7-')
+        end
+        @drive.stub(BASE + 'part.m4s', nil, Response.new(200, 'segment'))
+        res << request(segment)
+        @media.clock += QuarkDAV::WebMedia::TTL
+        puts JSON.generate([res, expired.split[1], urls.map { |u| request(u + '/keepalive').split[1] }])
+        ''')
+        responses, unused, closed = data
+        self.assertEqual(unused, '404')
+        self.assertEqual(closed, ['404'] * 3)
+        for response in responses[:2]:
+            self.assertIn('206 Partial Content', response)
+            self.assertTrue(response.endswith('789'))
+        self.assertTrue(responses[2].endswith('segment'))
+
+    def test_only_the_exact_video_route_can_renew_and_active_routes_survive_eviction(self):
+        data = self.run_ruby(r'''
+        url = original[:url]
+        11.times { original }
+        @media.clock = 800
+        status = request(url + '/keepalive').split[1]
+        original
+        @media.clock = 1900
+        check = request(url, nil, 'HEAD').split[1]
+        @media.clock += 800
+        invalid = [request(url + '/keepalive', 'bytes=0-0'), request(url + '/keepalive', nil, 'HEAD'),
+                   request(url + '/keepalive?extra'), request(url.sub('.mkv', '.mp4') + '/keepalive')]
+        @media.clock += 400
+        puts JSON.generate([status, check, invalid.map { |r| r.split[1] }, request(url, nil, 'HEAD').split[1]])
+        ''')
+        self.assertEqual(data, ['204', '200', ['404'] * 4, '404'])
+
     def test_long_running_stream_stays_seekable(self):
         status = self.run_ruby(r'''
         url = original[:url]

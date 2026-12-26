@@ -1,4 +1,5 @@
 const paths = {
+  collection: 'M3 7l9-4 9 4-9 4zM3 12l9 4 9-4M3 17l9 4 9-4',
   play: 'M6 4.6Q6 2.5 8 3.6L21 11Q22.6 12 21 13L8 20.4Q6 21.5 6 19.4Z',
   pause: 'M6 4h4v16H6zM14 4h4v16h-4z',
   heart:
@@ -43,7 +44,15 @@ function button(label, fn, cls = '', ic = '', caption = '', pressed) {
 }
 Object.assign(paths, {
   options:
-    'M4 6h5m4 0h7M4 18h9m4 0h3M4 12h10m4 0h2M9 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M14 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
+    'M11.12 2.05L12.88 2.05Q13.67 2.05 13.83 2.86L14.03 3.8Q14.34 5.8 16.38 4.77L17.17 4.27Q17.85 3.78 18.41 4.34' +
+    'L19.66 5.59Q20.22 6.15 19.76 6.83L19.23 7.64Q18.04 9.27 20.21 9.98L21.12 10.19Q21.95 10.32 21.95 11.12' +
+    'L21.95 12.88Q21.95 13.67 21.14 13.83L20.2 14.03Q18.2 14.34 19.23 16.38L19.73 17.17Q20.22 17.85 19.66 18.41' +
+    'L18.41 19.66Q17.85 20.22 17.17 19.76L16.36 19.23Q14.73 18.04 14.02 20.21L13.81 21.12Q13.68 21.95 12.88 21.95' +
+    'L11.12 21.95Q10.33 21.95 10.17 21.14L9.97 20.2Q9.66 18.2 7.62 19.23L6.83 19.73Q6.15 20.22 5.59 19.66' +
+    'L4.34 18.41Q3.78 17.85 4.24 17.17L4.77 16.36Q5.96 14.73 3.79 14.02L2.88 13.81Q2.05 13.68 2.05 12.88' +
+    'L2.05 11.12Q2.05 10.33 2.86 10.17L3.8 9.97Q5.8 9.66 4.77 7.62L4.27 6.83Q3.78 6.15 4.34 5.59' +
+    'L5.59 4.34Q6.15 3.78 6.83 4.24L7.64 4.77Q9.27 5.96 9.98 3.79L10.19 2.88Q10.32 2.05 11.12 2.05' +
+    'ZM15.35 12a3.35 3.35 0 1 1-6.7 0 3.35 3.35 0 1 1 6.7 0Z',
   filter: 'M3 6h18M6 12h12m-9 6h6',
   edit: 'M4.3 15.7 16.4 3.6a2 2 0 0 1 2.83 0l1.17 1.17a2 2 0 0 1 0 2.83L8.3 19.7 3 21zM14.6 5.4l4 4',
   reveal: 'M9 18H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2.5 3H20a2 2 0 0 1 2 2v2.5M19.5 15a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM18.4 17.9l3.1 3.1',
@@ -53,6 +62,7 @@ Object.assign(paths, {
 });
 let featureId = '',
   focusList = [],
+  focusReasons = [],
   filtersOpen = false,
   railSignature = '';
 function action(label, fn, cls, ic, caption = '', pressed) {
@@ -99,6 +109,10 @@ function renderActiveFilters(count) {
     bar.append(action(tr('清除筛选'), clearFilters, 'filter-clear', '', tr('清除筛选')));
 }
 function nav(id) {
+  if (currentSet) {
+    sortOrder = collectionReturn.sort;
+    currentSet = collectionReturn = null;
+  }
   active = id;
   featureId = '';
   filtersOpen = false;
@@ -172,13 +186,14 @@ function loadToolbar() {
   };
   new ResizeObserver(fitTabs).observe($('toolbar'));
   document.addEventListener('keydown', (e) => {
-    if ($('settings-window').open || !$('overlay').hidden) return;
+    if (document.querySelector('dialog[open]') || !$('overlay').hidden) return;
     if (e.metaKey && e.key.toLowerCase() === 'f') {
       e.preventDefault();
       setTools(true, true);
       window.scrollTo(0, 0);
     }
     if (e.key === 'Escape' && filtersOpen) {
+      e.preventDefault();
       filtersOpen = false;
       clearFilters();
     }
@@ -289,9 +304,98 @@ function caption(f, w) {
 function tvCount(f) {
   return seriesSummary(groupFor(f), true);
 }
+// A local file and a cloud copy can have different media keys even when
+// matched to the same work. Keep these aliases scoped to the banner.
+function bannerKeys(f) {
+  const keys = [f.mediaKey || uid(f)];
+  const m = effective(f);
+  const type = m.type || (isSeries(f) ? 'tv' : 'movie');
+  if (m.id) keys.push('match:' + type + ':' + m.id);
+  const title = (m.title || (!f.unidentified && f.title) || '')
+    .normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
+  if (title) keys.push('title:' + type + ':' + releaseYear(f) + ':' + title);
+  return keys;
+}
+// Pick from visible titles, not the full index. A newer episode raises the
+// show's rank without changing which episode will play.
+function bannerPicks(cards, resume, now = Date.now()) {
+  const day = 86400000;
+  const candidates = [], completed = [], excluded = new Set(), seen = new Set();
+  const matches = (set, keys) => keys.some(key => set.has(key));
+  const remember = (set, keys) => keys.forEach(key => set.add(key));
+  for (const f of resume) remember(excluded, bannerKeys(f));
+  for (const f of cards) {
+    if (f.movieSet || f.icloud || f.offline) continue;
+    const keys = bannerKeys(f);
+    if (matches(excluded, keys)) continue;
+    const group = groupFor(f);
+    // A second encode must not bring a dismissed or watched title back.
+    if (group.some((x) => watch[x.path]?.dismissed || watch[x.path]?.completed || resumable(watch[x.path]))) {
+      remember(excluded, keys);
+      if (group.every((x) => watch[x.path]?.completed && !watch[x.path]?.dismissed)) completed.push(f);
+      continue;
+    }
+    const latest = group.reduce((a, b) => !b.icloud && !b.offline && newestFirst(a, b) > 0 ? b : a, f);
+    const m = meta[f.mediaKey];
+    candidates.push({file: f, keys, latest, saved: likes.has(uid(f)), rating: ratingValue(f),
+      artwork: !!(m?.backdropPath || m?.posterPath || m?.id)});
+  }
+  const available = candidates.filter(({keys}) => !matches(excluded, keys));
+  if (!available.length) {
+    const fallback = resume.length ? resume : completed;
+    const slides = [];
+    for (const file of fallback) {
+      if (file.icloud || file.offline) continue;
+      const keys = bannerKeys(file);
+      if (matches(seen, keys)) continue;
+      remember(seen, keys);
+      slides.push({file});
+      if (slides.length === 5) break;
+    }
+    return slides;
+  }
+
+  // Rotate ties once per day, never on each resize, progress tick or redraw.
+  const start = Math.floor(now / day) % available.length;
+  const pool = available.slice(start).concat(available.slice(0, start));
+  const picks = [];
+  const streams = [
+    ['最近添加', (x) => x.latest.addedAt >= now - 30 * day && x.latest.addedAt <= now,
+      (a, b) => newestFirst(a.latest, b.latest)],
+    ['高分未看', (x) => x.rating >= 8, (a, b) => b.rating - a.rating],
+    ['收藏未看', (x) => x.saved, () => 0],
+  ];
+  function pick(reason, eligible, compare) {
+    let winner;
+    for (const item of pool) {
+      if (matches(seen, item.keys) || !eligible(item)) continue;
+      if (!winner || (compare(item, winner) || winner.artwork - item.artwork) < 0) winner = item;
+    }
+    if (!winner) return false;
+    remember(seen, winner.keys);
+    picks.push({file: winner.file, reason});
+    return true;
+  }
+  // Give each reason a turn before using another title of the same kind.
+  while (picks.length < 5) {
+    const count = picks.length;
+    for (const stream of streams) {
+      if (picks.length === 5) break;
+      pick(...stream);
+    }
+    if (count === picks.length) break;
+  }
+  while (picks.length < 5) {
+    if (!pick('', () => true, (a, b) => newestFirst(a.latest, b.latest))) break;
+  }
+  return picks;
+}
 function renderHero() {
   const slot = $('feature');
-  if (!focusList.length) return slot.replaceChildren();
+  if (!focusList.length) {
+    slot.style.removeProperty('--hero-tint');
+    return slot.replaceChildren();
+  }
   const index = Math.max(
       0,
       focusList.findIndex((f) => uid(f) === featureId),
@@ -306,7 +410,8 @@ function renderHero() {
   const previous = slot.firstElementChild;
   const key = artKey(f, 'wide');
   const count = isSeries(f) ? tvCount(f) : '';
-  const signature = JSON.stringify([key, uid(f), index, focusList.map(pretty), title, en, releaseYear(f),
+  const reason = focusReasons[index];
+  const signature = JSON.stringify([key, uid(f), index, focusList.map(pretty), reason, title, en, releaseYear(f),
     m.genres, m.overview, m.fullBleed, m.rating, count, target.path, target.icloud, !!choice, !!w]);
   if (previous?._signature === signature) {
     const like = previous.querySelector('.like-btn');
@@ -320,7 +425,13 @@ function renderHero() {
     for (const node of [...hero.children]) if (node !== hero._img) node.remove();
     hero._file = f;
     if (hero._key !== key) requestArt(hero, 'wide');
-  } else artwork(hero, f, 'wide');
+  } else {
+    artwork(hero, f, 'wide');
+    hero._empty = () => {
+      hero._tint = {};
+      slot.style.removeProperty('--hero-tint');
+    };
+  }
   const story = el('div', 'story'),
     heading = el('div');
   const h = el('h1', title.length <= 3 ? 'short' : title.length > 10 ? 'long' : '', title);
@@ -335,6 +446,7 @@ function renderHero() {
       line.append(el('span', cls, value));
     }
   }
+  if (reason) add(tr(reason), 'pick-reason');
   if (ratingValue(f)) add('★ ' + m.rating.toFixed(1), 'star');
   add(releaseYear(f));
   if (m.genres?.length) add(m.genres.slice(0, 2).join(' · '));
@@ -428,6 +540,7 @@ function bindPosterWatch(f, card, art, play, initial) {
   };
 }
 function tile(f, wide, choice, mode) {
+  if (f.movieSet) return collectionTile(f);
   const state = wide ? null : posterState(groupFor(f));
   const w = choice && watchInfo(f.path);
   const card = el('article', 'tile'),
@@ -515,7 +628,7 @@ function syncTiles(parent, files, wide = false) {
     const id = uid(f), choice = wide ? railChoices.get(id) : null;
     const mode = choice ? (watchInfo(f.path) ? 'still' : 'episode') : wide ? 'wide' : 'cover';
     const signature = JSON.stringify([uiLocale, f.path, f.mediaKey, f.icloud, mode, choice?.source.path,
-      pretty(f), !choice && tagLine(f), groupFor(f).some((x) => x.icloud)]);
+      pretty(f), !choice && tagLine(f), groupFor(f).some((x) => x.icloud), f.movieSet?.paths]);
     let card = previous.get(id);
     if (card?._signature !== signature) {
       card = tile(f, wide, choice, mode);
@@ -527,7 +640,7 @@ function syncTiles(parent, files, wide = false) {
     }
     card._file = f;
     const art = card.firstElementChild;
-    art._file = f;
+    art._file = f.movieSet ? filesByPath.get(f.path) : f;
     if (mode === 'still') updateResume(card);
     else syncTileArt(art);
     if (!wide) wallPosters.set(id, card._watch);
@@ -600,7 +713,7 @@ function bindContinueRail() {
   rail.updateEdges = edges;
 }
 function updateContinue(changes, previous) {
-  if (active !== 'all' || filtersOpen || hasFilters()) return;
+  if (active !== 'all' || currentSet || filtersOpen || hasFilters()) return;
   const paths = Object.keys(changes), path = paths[0];
   const first = $('continue-list').firstElementChild;
   const choice = first && railChoices.get(first._id);
@@ -615,19 +728,21 @@ function updateContinue(changes, previous) {
   renderContinue(false, wall.cards);
 }
 function renderContinue(force = false, cards = null) {
-  const show = active === 'all' && !filtersOpen && !hasFilters();
+  const show = active === 'all' && !currentSet && !filtersOpen && !hasFilters();
   railChoices.clear();
   if (show) for (const entry of watching()) railChoices.set(uid(entry.target), entry);
   const list = [...railChoices.values()].map((entry) => entry.target);
   const featured = [], local = [];
-  if (show) for (const f of cards ?? visibleCards()) {
+  const visible = show ? cards ?? visibleCards() : [];
+  for (const f of visible) {
+    if (f.movieSet) continue;
     if (railChoices.has(uid(f))) continue;
     if (effective(f).id) featured.push(f);
     else if (frames && !framesUnavailable) local.push(f);
   }
-  focusList = [...list, ...featured].slice(0, 5);
-  if (!focusList.length && show && items.length)
-    focusList = (cards ?? visibleCards()).filter((f) => !f.icloud).slice(0, 5);
+  const slides = bannerPicks(visible, list);
+  focusList = slides.map((x) => x.file);
+  focusReasons = slides.map((x) => x.reason);
   renderHero();
   const picks = railPicks(featured, list.length, railColumns);
   picks.push(...railPicks(local, list.length + picks.length, railColumns));

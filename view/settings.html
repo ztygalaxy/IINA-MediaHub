@@ -57,7 +57,6 @@
         <h3 id="quark-title">夸克网盘</h3>
         <span class="quark-beta">测试版</span>
         <div id="quark-actions" class="row">
-          <button id="quark-manual" class="secondary sm" aria-controls="quark-editor">使用 quarkDav 地址</button>
           <button id="quark-add" class="sm" aria-haspopup="dialog" aria-controls="quark-login">连接夸克网盘</button>
           <button id="quark-switch" class="sm" aria-haspopup="dialog" aria-controls="quark-login" hidden>切换到扫码连接</button>
           <button id="quark-relogin" class="sm" aria-haspopup="dialog" aria-controls="quark-login" hidden>重新扫码</button>
@@ -83,14 +82,6 @@
       <div id="quark-editor" hidden>
         <p id="quark-confirm-account" class="notice" hidden>网盘已连接，暂时无法自动核对账号。请确认使用的是原账号，再保存所选内容。</p>
         <p id="quark-switch-note" hidden>已预选原来的文件夹和视频。保存选择后才会切换连接，取消可保留原连接。</p>
-        <div id="quark-address">
-          <p id="quark-help">请使用 HTTPS，本机 127.0.0.1 可用 HTTP。挂载地址含访问密钥，接入后会以明文保存在本机插件数据目录中，请勿分享。</p>
-          <div class="row settings-key">
-            <input type="password" id="quark-url" autocomplete="off" spellcheck="false" autocapitalize="off"
-              aria-describedby="quark-help" aria-label="quarkDav 挂载地址" placeholder="https://example.com/dav/挂载密钥" />
-            <button id="quark-browse" class="sm" disabled>连接并选择内容</button>
-          </div>
-        </div>
         <div id="quark-picker" hidden>
           <div id="quark-tree">
             <div class="row">

@@ -11,6 +11,7 @@ function startHub() {
   registerController();
   quarkMount = loadQuark();
   initializeLibrary();
+  loadMovieCollections();
   orderSources();
   restoreIndex();
   win.setFrame(1280, 800);
@@ -47,6 +48,8 @@ function startHub() {
     'category-home': (d) => updateCategory('home', d),
     'category-delete': (d) => updateCategory('delete', d),
     'item-category': (d) => updateCategory('assign', d),
+    'save-collection': saveMovieCollection,
+    'collection-category': moveMovieCollection,
     'save-local-meta': (d) => editTitle(d),
     'reset-local-meta': (d) => editTitle(d, true),
     'set-key': setKey,

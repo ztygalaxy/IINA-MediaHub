@@ -1,0 +1,208 @@
+#collection-navigation:empty {
+  display: none;
+}
+#iina-cinema .cin #collection-navigation button {
+  padding: 0;
+  width: 34px;
+  height: 34px;
+}
+#filter-action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.collection-category {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: .55em;
+  white-space: nowrap;
+}
+.collection-category:focus-within {
+  outline: 2px solid var(--accent);
+}
+.collection-category select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+#iina-cinema .cin #collection-play {
+  color: var(--accent);
+  background: var(--accent-tint);
+}
+#iina-cinema .cin #collection-play:hover {
+  background: rgb(var(--accent-rgb) / 22%);
+}
+#iina-cinema .cin .inside-collection #section-name {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#iina-cinema .cin .inside-collection :is(#count, #collection-navigation) {
+  flex-shrink: 0;
+}
+#iina-cinema .cin .collection-tile {
+  position: relative;
+  isolation: isolate;
+}
+.collection-tile::before, .collection-tile::after {
+  content: '';
+  z-index: -1;
+  position: absolute;
+  inset: -5px 5% auto;
+  height: 20px;
+  border-radius: var(--rr);
+  background: #687383;
+  border: 1px solid #ffffff25;
+}
+.collection-tile::before {
+  inset: -9px 10% auto;
+  background: #373f4d;
+}
+#iina-cinema .cin .collection-badge {
+  position: absolute;
+  right: var(--poster-inset);
+  top: var(--poster-inset);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  border-radius: 9px;
+  font-size: clamp(11px, 1.05cqw, 13px);
+  line-height: 1.2;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: white;
+  background: #10141ccd;
+  border: 1px solid #ffffff26;
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+#iina-cinema .cin .collection-badge svg {
+  color: var(--accent);
+  width: 1.25em;
+  height: 1.25em;
+}
+#collection-editor, #collection-confirm {
+  color: #f5f5f7;
+  background: #1b1d22;
+  border: 1px solid #ffffff24;
+  box-shadow: 0 18px 80px #0009;
+  border-radius: 20px;
+  width: min(520px, 92vw);
+  padding: 22px;
+  max-height: 92vh;
+}
+#collection-editor::backdrop, #collection-confirm::backdrop {
+  background: #0008;
+  -webkit-backdrop-filter: blur(5px);
+  backdrop-filter: blur(5px);
+}
+#collection-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: calc(92vh - 46px);
+}
+#collection-form > :not(#collection-list) {
+  flex-shrink: 0;
+}
+#collection-heading {
+  font-size: 20px;
+}
+.collection-fields {
+  display: flex;
+  gap: 8px;
+}
+#collection-choice {
+  max-width: 40%;
+  border: 1px solid #ffffff20;
+  border-radius: 9px;
+  background: #32353e;
+  padding: 0 8px;
+}
+#collection-name {
+  flex: 1;
+}
+#collection-list {
+  min-height: 64px;
+  overflow-y: auto;
+  height: clamp(100px, 48vh, 420px);
+  overscroll-behavior: contain;
+  margin: -6px -5px 0;
+}
+.collection-list-head, #collection-list small, #collection-info, #collection-alert {
+  color: #b4b8c3;
+  font-size: 13px;
+}
+#collection-all {
+  color: var(--accent);
+  padding: 2px;
+  background: transparent;
+}
+.collection-option {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.collection-option + .collection-option {
+  margin-top: 2px;
+}
+.collection-option:hover {
+  background: #ffffff0c;
+}
+.collection-option:has(:checked) {
+  background: var(--accent-tint);
+}
+.collection-option input {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--accent);
+  flex-shrink: 0;
+  margin: 0;
+}
+.collection-option span {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#collection-form footer {
+  border-top: 1px solid #ffffff15;
+  padding-top: 15px;
+}
+#collection-save {
+  background: var(--accent);
+}
+#collection-dissolve, #collection-accept {
+  color: #ffaba7;
+  background: #fa797914;
+}
+#collection-confirm p {
+  margin: 12px 0 22px;
+  color: #c5c7cd;
+}
+@media (max-height: 460px) {
+  #collection-form {
+    gap: 7px;
+  }
+  #collection-form footer {
+    padding-top: 8px;
+  }
+}
+@container (max-width: 740px) {
+  #iina-cinema .cin #filter-action .filter-btn span {
+    display: none;
+  }
+  #iina-cinema .cin #filter-action .filter-btn {
+    padding: 9px;
+  }
+}

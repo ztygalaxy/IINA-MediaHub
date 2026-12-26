@@ -14,6 +14,8 @@
 ## What you can do
 
 - **Find something to watch.** Browse movies and shows, search by title, filter by decade, or sort by rating. Keep favorites and create your own categories.
+- **Discover unwatched titles.** The home banner features up to five picks, prioritizing additions from the last 30 days, titles rated 8 or higher, and favorites. If there are no eligible unwatched titles, it favors shows and movies you can resume. The title glow uses darker colors sampled from the artwork on your device.
+- **Browse the banner.** Picks rotate about every six seconds. Use the arrows or dots to switch manually. Rotation pauses when you hover, scroll down, open details or settings, or switch windows. With Reduce Motion enabled, the banner advances only on request.
 - **See your progress on each poster.** A blue bar shows movie progress. Shows display how many episodes you’ve watched. A blue check means you’ve finished the movie or all episodes in your library. Hover over a poster and click Play to resume.
 - **Pick up where you left off.** Continue Watching shows the time remaining. With local artwork enabled, the thumbnail shows the scene you left.
 - **Jump to an episode.** Browse seasons, scan the stills, or use the episode picker. Pause during playback to see the episode summary and cast.
@@ -45,6 +47,14 @@ The interface follows your system language by default. You can choose English or
 
 Drag an empty part of the top bar to move the library window. Double-click there to fill the available screen area. Double-click again to restore the previous window size and position.
 
+## Movie collections
+
+In Movies and custom categories, at least three movies in the same folder with a shared prefix and consecutive numbers starting at 1 appear as a single poster. For example, `Travel (1).mp4` through `Travel (12).mp4` form one collection. Open it to browse in numeric order or resume the most recent unfinished movie. Favorites and searches for a specific title still open individual movies.
+
+Choose **New Collection** to name a collection and select movies from the same category. You can also right-click a movie and choose **Add to Collection…**. Right-click a collection to rename it, change its members or dissolve it. Saving changes to an automatic collection turns off automatic grouping for that set. Dissolving it preserves files, favorites, watch history and edits, and prevents the same set from regrouping automatically.
+
+Right-click the collection poster or open the collection and choose **Change Category** to move the entire collection to Movies or a custom category. This keeps the original file locations, member order and individual watch progress. Right-click a movie inside the collection to move just that movie.
+
 ## Screenshots
 
 | TV library | Seasons and episodes |
@@ -61,7 +71,7 @@ Drag an empty part of the top bar to move the library window. Double-click there
 
 Built-in sign-in uses macOS system Ruby and Core Image. No separate installation is needed. MediaHub prefers the original file. When Quark applies a web download size limit, MediaHub selects the highest quality online version available to your account. The pause overlay identifies original and transcoded streams. Directory listings are cached for about 30 seconds.
 
-To use an external service instead, click **Use a quarkDav URL**, paste an authorized [quarkDav](https://github.com/H2orange/quarkDav) address such as `https://your-server.example/dav/mount-key` and click **Connect & Browse**. Keep that service running. Original file playback requires byte ranges and a stream size that matches the directory entry.
+New connections use QR sign-in. Existing quarkDav mounts keep their selections and playback progress as long as the service is available. Once you disconnect a legacy mount, you can only reconnect by scanning a QR code.
 
 Both options provide read-only access in the library. Neither mounts a disk in Finder. MediaHub keeps the last scan while offline. Disconnecting leaves files on the drive intact.
 
@@ -70,7 +80,7 @@ Cloud videos support resume. Smart Autoplay, background frame capture and local 
 ## Privacy and permissions
 
 - **File system** access lets MediaHub scan selected folders and store progress, edits and artwork on this Mac. Excluded folders are skipped during indexing, frame capture and automatic lookups.
-- **Quark Drive** sign-in connects directly to Quark's login, drive and media services. The QR code is generated locally. By default, sign-in credentials stay in memory. If you opt in, MediaHub saves the web session in macOS Keychain on this Mac. Sessions are not automatically renewed. **Remove from Keychain** deletes the saved sign-in while keeping your current session, library and playback progress. MediaHub saves a hash of the account ID, the library ID, selected paths and the Keychain preference in `quark.json`. If the account ID is unavailable, MediaHub uses a random identifier and asks you to confirm the selection after signing in again. For a manual quarkDav connection, this file stores the mount URL and its access key in plain text. Keep the file private. Remote services require HTTPS. Loopback addresses also support HTTP. **Disconnect** removes the connection settings and any saved Quark sign-in.
+- **Quark Drive** sign-in connects directly to Quark's login, drive and media services. The QR code is generated locally. By default, sign-in credentials stay in memory. If you opt in, MediaHub saves the web session in macOS Keychain on this Mac. Sessions are not automatically renewed. **Remove from Keychain** deletes the saved sign-in while keeping your current session, library and playback progress. MediaHub saves a hash of the account ID, the library ID, selected paths and the Keychain preference in `quark.json`. If the account ID is unavailable, MediaHub uses a random identifier and asks you to confirm the selection after signing in again. For an existing quarkDav connection, this file stores the mount URL and its access key in plain text. Keep the file private. Remote services require HTTPS. Loopback addresses also support HTTP. **Disconnect** removes the connection settings and any saved Quark sign-in.
 - **Network** access lets MediaHub query TMDB by title, year or ID and download artwork. When adult matching is on, MediaHub extracts catalog numbers from filenames in the selected folders. It sends only these numbers and their content IDs to R18.dev. Covers can load from its listed image hosts. Videos, paths and NFO files stay on your Mac. The TMDB key is stored in plain text in `access.json`. Keep this file private.
 - **Video overlay** access displays details when you pause. You can change the delay or disable the overlay. Automatic identification of videos outside the library has its own switch.
 

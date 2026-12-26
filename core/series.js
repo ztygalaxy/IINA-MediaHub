@@ -103,7 +103,8 @@ function parseSeries(raw, path, root, parent) {
 function groupNumberedSeries(files, assignments = overrides) {
   const groups = new Map();
   for (const f of files) {
-    if (f.sourceId || assignments[f.path] === 'films' || manualMeta[f.mediaKey] || f.episodeNumber != null) continue;
+    if (f.sourceId || assignments[f.path] === 'films' || collectionFilms.has(f.path) ||
+        manualMeta[f.mediaKey] || f.episodeNumber != null) continue;
     const dir = f.path.slice(0, f.path.lastIndexOf('/'));
     const parts = dir.replace(/^quark:\/\/[^/]+/, '').split('/').filter(Boolean);
     if (parts.some((x) => /^(?:电影|影片|电影区|电影合集|films?|movies?|cinema)$/i.test(x))) continue;

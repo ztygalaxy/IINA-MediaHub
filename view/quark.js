@@ -101,13 +101,11 @@ function syncQuarkControls() {
   const { pending, error, path, editing } = quarkPanel;
   const scanning = busy || loadingMeta || !!refreshBase || matchingSource;
   const locked = !!pending || scanning || !!quarkPanel.source.restoring;
-  for (const id of ['add', 'manual', 'switch', 'relogin', 'change', 'refresh', 'forget', 'disconnect', 'retry'])
+  for (const id of ['add', 'switch', 'relogin', 'change', 'refresh', 'forget', 'disconnect', 'retry'])
     $('quark-' + id).disabled = locked;
   $('quark-folder').inert = locked;
   $('quark-choose').disabled = locked || path === null || !(quarkPanel.folders.size || quarkPanel.files.size);
   $('quark-cancel').disabled = !!pending && quarkPanel.request === null;
-  $('quark-url').disabled = !!pending;
-  $('quark-browse').disabled = locked || !$('quark-url').value.trim();
   $('quark-up').disabled = !path || locked;
   $('quark-tree').inert = locked;
   const action = pending || (quarkConnected && !editing && busy ? '正在扫描文件夹…  ' : '');
@@ -122,7 +120,7 @@ function renderQuark(source = quarkPanel.source) {
   quarkConnected = !!source.connected;
   const { editing, path, fromLogin } = quarkPanel;
   const needsLogin = !!(source.builtin && source.needsLogin);
-  $('quark-add').hidden = $('quark-manual').hidden = $('quark-intro').hidden = editing || quarkConnected;
+  $('quark-add').hidden = $('quark-intro').hidden = editing || quarkConnected;
   $('quark-switch').hidden = editing || !quarkConnected || !source.local || !!source.builtin;
   $('quark-relogin').hidden = editing || !quarkConnected || !needsLogin || !!source.restoring;
   $('quark-forget').hidden = !source.remembered;
@@ -139,7 +137,6 @@ function renderQuark(source = quarkPanel.source) {
   $('quark-refresh').hidden = needsLogin && !source.restoreError;
   $('quark-editor').hidden = $('quark-cancel').hidden = !editing;
   $('quark-connected').hidden = editing || !quarkConnected;
-  $('quark-address').hidden = quarkConnected || fromLogin || path !== null;
   $('quark-picker').hidden = path === null;
   $('quark-path').textContent = path || tr('根目录');
   quarkChips($('quark-folder'), quarkSourceSelection(source), false);
@@ -158,7 +155,6 @@ function clearQuarkEditor() {
   quarkPanel.files.clear();
   quarkPanel.entries = [];
   $('quark-filter').value = '';
-  $('quark-url').value = '';
   $('quark-list').replaceChildren();
   $('quark-selected').replaceChildren();
 }
@@ -174,13 +170,13 @@ function quarkError(message) {
   quarkPanel.pending = '';
   renderQuark();
 }
-function browseQuark(path, url = '') {
+function browseQuark(path) {
   if (quarkPanel.pending || !quarkPanel.editing) return;
   quarkPanel.request = path;
   quarkPanel.pending = '正在读取网盘目录…';
   quarkPanel.error = '';
   renderQuark();
-  send('quark-browse', { path, url });
+  send('quark-browse', { path });
 }
 function quarkEntry({ name, kind }) {
   const child = quarkPanel.path ? quarkPanel.path + '/' + name : name;
@@ -233,7 +229,6 @@ function showQuarkFolders({ path, folders, files = [] }) {
   quarkPanel.path = path;
   quarkPanel.request = null;
   quarkPanel.pending = '';
-  $('quark-url').value = '';
   quarkPanel.entries = [];
   for (const [kind, names] of [['folders', folders], ['files', files]])
     for (const name of names) quarkPanel.entries.push({ name, kind, search: name.normalize('NFKC').toLowerCase() });
@@ -342,20 +337,6 @@ function bindQuark() {
     if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)
       closeQuarkLogin(true);
   };
-  const input = $('quark-url');
-  $('quark-manual').onclick = () => {
-    quarkPanel.editing = true;
-    renderQuark();
-    input.focus();
-  };
-  input.oninput = () => {
-    quarkPanel.error = '';
-    syncQuarkControls();
-  };
-  input.onkeydown = (e) => {
-    if (e.key === 'Enter' && !e.isComposing) $('quark-browse').click();
-  };
-  $('quark-browse').onclick = () => browseQuark('', input.value.trim());
   $('quark-change').onclick = () => editQuarkFolders(false);
   $('quark-retry').onclick = () => browseQuark('');
   $('quark-filter').oninput = () => {
@@ -384,7 +365,9 @@ function bindQuark() {
     send('quark-forget');
   };
   $('quark-disconnect').onclick = () => {
-    if (!confirm(tr(quarkPanel.source.remembered ?
+    if (!confirm(tr(!quarkPanel.source.builtin ?
+      '断开旧版挂载？片库会移除网盘视频，网盘文件会保留。断开后只能扫码重新连接。' :
+      quarkPanel.source.remembered ?
       '断开夸克网盘？将移除钥匙串中的登录信息和片库中的夸克视频，网盘文件会保留。' :
       '断开夸克网盘？片库将移除所有已接入的夸克视频，网盘中的文件会保留。'))) return;
     quarkPanel.error = '';

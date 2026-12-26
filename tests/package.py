@@ -77,7 +77,12 @@ def verify(package):
         for entry in archive.infolist():
             assert not (entry.external_attr >> 16) & 0o111, entry.filename
             assert '\x00' not in archive.read(entry).decode('utf-8'), entry.filename
-        print('Verified source-only package.')
+        page = archive.read('library.html').decode('utf-8')
+        for element in ('quark-manual', 'quark-address', 'quark-url', 'quark-help'):
+            assert element not in page, element
+        for element in ('quark-add', 'quark-change', 'quark-login', 'quark-disconnect'):
+            assert f'id="{element}"' in page, element
+        print('Verified source-only package and QR-only sign-in.')
         if not (IINA / 'Contents/Frameworks/libmpv.2.dylib').is_file() or not RUBY.is_file():
             if '--require-capture' in sys.argv:
                 raise RuntimeError('Frame tests require IINA in Applications and macOS system Ruby.')

@@ -14,6 +14,7 @@ module QuarkDAV
   class Failure < StandardError; end
   VIDEO = /\.(?:m[k4]v|mp4|mov|avi|webm|wmv|flv|mpeg|mpg|ts|m2ts|mts|vob|3gp|ogv)\z/i
   LOOPBACK = %w[localhost 127.0.0.1].freeze
+  KEEPALIVE_REPLY = "HTTP/1.1 204 No Content\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n".freeze
 
   # Ruby 2.6 uses @address for TLS verification and the Host header. Check
   # the actual connected peer before sending any HTTP data on a CDN hop.
@@ -290,11 +291,18 @@ module QuarkDAV
   end
 
   class Relay
+    IDLE_TIMEOUT = 15 * 60
+
     def initialize(drive, path)
       @drive = drive
       @server = TCPServer.new('127.0.0.1', 0)
       @host = "127.0.0.1:#{@server.addr[1]}"
       @route = "/#{SecureRandom.hex(16)}/video#{File.extname(path).downcase}"
+      @deadline = now + 45
+    end
+
+    def now
+      Process.clock_gettime(Process::CLOCK_MONOTONIC)
     end
 
     def url
@@ -316,11 +324,14 @@ module QuarkDAV
         [verb, target, fields]
       end
       range = headers['range']
-      unless %w[GET HEAD].include?(method) && route == @route && headers['host'] == @host &&
+      keepalive = method == 'GET' && !range && route == @route + '/keepalive'
+      unless %w[GET HEAD].include?(method) && (route == @route || keepalive) &&
+             headers['host'] == @host && !headers['origin'] && !headers['sec-fetch-site'] &&
              (!range || range.match?(/\Abytes=(?:\d{1,20}-\d{0,20}|-\d{1,20})\z/))
         return socket.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n")
       end
-      @used = true
+      accepted = true
+      return socket.write(KEEPALIVE_REPLY) if keepalive
       @drive.stream(method, range) do |res, length|
         status = range ? '206 Partial Content' : '200 OK'
         lines = ["HTTP/1.1 #{status}", 'Connection: close', 'Accept-Ranges: bytes',
@@ -342,15 +353,16 @@ module QuarkDAV
     rescue StandardError
       socket.write_nonblock("HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n", exception: false) unless sent
     ensure
+      @deadline = now + IDLE_TIMEOUT if accepted
       socket.close
     end
 
     def run(owner)
       workers = []
-      idle = 0
-      while idle < (@used ? 900 : 45)
+      loop do
         Process.kill(0, owner) # Check that IINA still exists without sending a signal.
         workers.select!(&:alive?)
+        break if workers.empty? && now >= @deadline
         if IO.select([@server], nil, nil, 1)
           client = @server.accept
           if workers.length < 4
@@ -358,8 +370,6 @@ module QuarkDAV
           else
             client.close
           end
-        else
-          idle = workers.empty? ? idle + 1 : 0
         end
       end
     ensure

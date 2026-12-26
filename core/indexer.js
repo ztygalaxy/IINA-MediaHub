@@ -126,7 +126,7 @@ function addFile(source, root, seen, output, assignments = overrides) {
   const leaf = path.split('/').pop();
   if (!VIDEO.test(label) || (!icloud && leaf.startsWith('.'))) return false;
   const sourceId = folderSource(path);
-  const detected = sourceId ? 'films' : guessCategory(label, root),
+  const detected = sourceId || collectionFilms.has(path) ? 'films' : guessCategory(label, root),
     category = assignments[path] || detected;
   const kind = sourceId ? 'films' : ['films', 'series'].includes(category) ? category : detected;
   const file = {

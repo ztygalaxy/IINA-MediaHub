@@ -7,6 +7,7 @@ const artCache = new Map(),
   waitingArt = new Map();
 let artObserver;
 function uid(f) {
+  if (f.movieSet) return f.movieSet.id;
   return isSeries(f) ? f.mediaKey : f.path;
 }
 function artKey(f, mode) {
@@ -28,6 +29,63 @@ function artKey(f, mode) {
     episodeImageStamp(f, mode, m),
   ]);
 }
+// Sample once. Prefer colored shadows to bright highlights, and keep a
+// second histogram for high-key artwork with no substantial dark region.
+function artworkTint(image) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 24;
+  canvas.height = 16;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(image,0,0,24,16);
+  const pixels = ctx.getImageData(0,0,24,16).data;
+  const bins = () => Array.from({length:12},()=>({r:0,g:0,b:0,weight:0}));
+  const shadows = bins(), all = bins();
+  function add(bin,r,g,b,weight) {
+    bin.r += r*weight;
+    bin.g += g*weight;
+    bin.b += b*weight;
+    bin.weight += weight;
+  }
+  for (let i=0; i<pixels.length; i+=4) {
+    const r = pixels[i], g = pixels[i+1], b = pixels[i+2];
+    const high = Math.max(r,g,b), range = high - Math.min(r,g,b);
+    if (pixels[i+3]<160 || high<30 || range<Math.max(12,high*.12)) continue;
+    const hue = high===r ? (g-b)/range : high===g ? 2+(b-r)/range : 4+(r-g)/range;
+    const index = (Math.round(hue*2)+12)%12;
+    const weight = Math.sqrt(range/255);
+    add(all[index],r,g,b,weight);
+    if (high<=185 && .2126*r+.7152*g+.0722*b<=115)
+      add(shadows[index],r,g,b,weight);
+  }
+  const largest = bins => bins.reduce((a,b)=>a.weight>=b.weight?a:b);
+  const dark = largest(shadows);
+  const dominant = dark.weight>=8 ? dark : largest(all);
+  if (dominant.weight<6) return {};
+  const {r,g,b} = dominant;
+  const high = Math.max(r,g,b);
+  // Ceiling on both peak channel and perceived brightness. Yellow and
+  // green need more attenuation than blue at the same peak.
+  const scale = Math.min(1/dominant.weight,132/high,78/(.2126*r+.7152*g+.0722*b));
+  const channel = value => Math.round(value*scale);
+  return {r:channel(r),g:channel(g),b:channel(b)};
+}
+
+function setHeroTint(hero, art) {
+  // Reuse the color for the iPad launch handoff and subsequent carousel visits.
+  // Some remote images can be displayed but cannot be read back by WebKit.
+  if (!art.tint) {
+    try {
+      art.tint = artworkTint(hero._img);
+    } catch {
+      art.tint = {};
+    }
+  }
+  hero._tint = art.tint;
+  const {r, g, b} = art.tint;
+  const style = hero.parentElement?.style;
+  if (r == null) style?.removeProperty('--hero-tint');
+  else style?.setProperty('--hero-tint', 'rgb(' + r + ',' + g + ',' + b + ')');
+}
 function applyArt(node, art) {
   if (!node.isConnected || node._key !== art.key) return;
   const img = node._img;
@@ -40,8 +98,10 @@ function applyArt(node, art) {
     const ready = () => {
       if (!node.isConnected || node._key !== art.key) return;
       // A poster can be a landscape cover even when there is no separate backdrop.
-      if (node.classList.contains('hero'))
+      if (node.classList.contains('hero')) {
         img.classList.toggle('landscape', img.naturalWidth > img.naturalHeight);
+        setHeroTint(node, art);
+      }
       node.dataset.source = art.source;
       node.classList.add('loaded');
       node._ready?.();

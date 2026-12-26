@@ -163,7 +163,10 @@ export async function issue(options, query, signal) {
         }
       }
       prune();
-      while (sessions.size >= 12) sessions.delete(sessions.keys().next().value);
+      if (sessions.size >= 12) {
+        const [oldest] = [...sessions].sort((a, b) => a[1].until - b[1].until)[0];
+        sessions.delete(oldest);
+      }
       const id = randomBytes(16).toString('hex');
       sessions.set(id, ctx);
       return { streamToken: id + '.' + ext };
@@ -174,7 +177,7 @@ export async function issue(options, query, signal) {
   refuse();
 }
 export async function serve(req, res, signal, playback) {
-  const match = /^\/([a-f0-9]{32})\/((?:video|[0-9]+)\.[a-z0-9]+)$/.exec(req.url);
+  const match = /^\/([a-f0-9]{32})\/((?:video|[0-9]+)\.[a-z0-9]+)(\/keepalive)?$/.exec(req.url);
   const ctx = match && sessions.get(match[1]);
   const entry = ctx && ctx.files.get(match[2]);
   const range = req.headers.range;
@@ -182,10 +185,12 @@ export async function serve(req, res, signal, playback) {
     !entry ||
     ctx.until < Date.now() ||
     !['GET', 'HEAD'].includes(req.method) ||
+    (match[3] && (req.method !== 'GET' || range || !match[2].startsWith('video.'))) ||
     (range && !/^bytes=(?:\d{1,20}-\d{0,20}|-\d{1,20})$/.test(range))
   )
     return res.writeHead(404).end();
   ctx.until = Date.now() + ttl;
+  if (match[3]) return res.writeHead(204, { 'Cache-Control': 'no-store' }).end();
   // Announce only a player's GET of the chosen media, never the DAV probe
   // or a late segment request from the preceding video.
   function announce() {

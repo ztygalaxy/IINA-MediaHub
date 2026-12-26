@@ -39,6 +39,7 @@ const hiddenCategories = new Set();
 const isSeries = (f) => (f.kind || f.category) === 'series';
 const effective = (f) => ({ ...meta[f.mediaKey], ...manualMeta[f.mediaKey] });
 const pretty = (f) =>
+  f.movieSet?.name ||
   manualMeta[f.mediaKey]?.title ||
   meta[f.mediaKey]?.title ||
   (f.unidentified ? tr(f.title) : f.title) ||
@@ -172,12 +173,21 @@ function newestFirst(a, b) {
 function visibleCards() {
   const needle = $('search').value.trim().normalize('NFKC').toLowerCase(),
     additions = sortOrder === 'added-desc' ? new Map() : null,
-    cards = [];
+    cards = [], shownSets = new Set();
   for (const group of collectionGroups()) {
-    const f = firstPlayable(group);
+    let f = firstPlayable(group);
+    const set = movieMembership.get(f.path);
+    if (currentSet && set !== currentSet) continue;
+    // Favorites and specific member searches keep individual films addressable.
+    if (set && !currentSet && active !== 'saved' && decadeFilter === 'all' &&
+        (!needle || set.name.normalize('NFKC').toLowerCase().includes(needle))) {
+      if (shownSets.has(set.id)) continue;
+      shownSets.add(set.id);
+      f = { ...firstPlayable(set.files), movieSet: set };
+    }
     const year = Number(releaseYear(f));
     if (decadeFilter !== 'all' && Math.floor(year / 10) * 10 !== Number(decadeFilter)) continue;
-    if (needle) {
+    if (needle && !f.movieSet) {
       const m = effective(f);
       const names = [
         pretty(f),
@@ -191,10 +201,14 @@ function visibleCards() {
       if (!names.join(' ').normalize('NFKC').toLowerCase().includes(needle)) continue;
     }
     // Rank by the newest visible episode without changing which episode represents the show.
-    if (additions) additions.set(f, group.reduce((a, b) => newestFirst(a, b) > 0 ? b : a));
+    if (additions) additions.set(f, (f.movieSet?.files || group).reduce((a, b) => newestFirst(a, b) > 0 ? b : a));
     cards.push(f);
   }
   const compare = new Intl.Collator(uiLocale, { numeric: true }).compare;
+  if (currentSet && sortOrder === 'featured') {
+    const order = new Map(currentSet.files.map((f, index) => [f.path, index]));
+    return cards.sort((a, b) => order.get(a.path) - order.get(b.path));
+  }
   const [field, order] = sortOrder.split('-');
   const value =
     field === 'rating'
@@ -302,9 +316,10 @@ function render(preservePosition = false) {
   const anchor = preservePosition && wallPosition();
   renderFolders();
   renderNav();
+  renderCollectionActions();
   renderStatus();
   const years = [
-    ...new Set(items.filter(inTab).map((f) => Math.floor(Number(releaseYear(f)) / 10) * 10).filter(Boolean)),
+    ...new Set((currentSet?.files || items.filter(inTab)).map((f) => Math.floor(Number(releaseYear(f)) / 10) * 10).filter(Boolean)),
   ].sort((a, b) => b - a);
   const select = $('year-filter');
   select.replaceChildren(

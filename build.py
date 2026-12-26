@@ -14,9 +14,9 @@ CONFIG = json.loads((ROOT / 'Info.json').read_text())
 BUNDLE = CONFIG['identifier'] + '.iinaplugin'
 PROVIDERS = ('jp',)
 GLOBAL = ('storage language bridge folders quark-login quark series indexer index-cache nfo sources tmdb matching translations '
-          'metadata retention art stills gallery seasons external credits previews cards playback startup edits start')
-VIEW = 'language catalog art home wall scenes cast versions details editor window sources quark tile-menu select-menu events'
-STYLES = 'base design cinema season drag credits detail-cast language tile-menu quark'
+          'metadata retention art stills gallery seasons external credits previews cards playback startup edits collections start')
+VIEW = 'language catalog art home wall scenes cast versions details editor window sources quark collections tile-menu select-menu events'
+STYLES = 'base design cinema season drag credits detail-cast language tile-menu quark collections'
 
 
 def source(path):
@@ -82,7 +82,8 @@ def assemble(out):
     for name, script in scripts.items():
         verify(script)
         (out / name).write_text(script)
-    library = page(body, join('view', STYLES, 'css'), locale + join('view', VIEW))
+    # The iPad imports VIEW and supplies its own touch carousel.
+    library = page(body, join('view', STYLES, 'css'), locale + join('view', VIEW + ' carousel'))
     (out / 'library.html').write_text(library)
     pause = page(*(source('player/pause.' + ext) for ext in ('html', 'css', 'js')))
     (out / 'pause.html').write_text(pause)

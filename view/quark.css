@@ -26,7 +26,7 @@
 #quark-settings p {
   margin: 9px 0 0;
 }
-#quark-connected, #quark-picker, #quark-address .row, #quark-note:not(:empty) {
+#quark-connected, #quark-picker, #quark-note:not(:empty) {
   margin-top: 13px;
 }
 #quark-status, #quark-note {

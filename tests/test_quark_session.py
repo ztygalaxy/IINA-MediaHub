@@ -113,6 +113,11 @@ class SessionTest(unittest.TestCase):
         url = self.call('play', session=key, path=path)['url']
         self.assertRegex(url, r'^http://127\.0\.0\.1:\d+/[a-f0-9]{32}/video\.mp4$')
         client = build_opener(ProxyHandler({}))
+        with client.open(url + '/keepalive', timeout=3) as r:
+            self.assertEqual((r.status, r.read()), (204, b''))
+        with self.assertRaises(HTTPError) as denied:
+            client.open(Request(url + '/keepalive', headers={'Origin': 'https://example.invalid'}), timeout=3)
+        self.assertEqual(denied.exception.code, 403)
         with client.open(Request(url, headers={'Range': 'bytes=3-6'}), timeout=3) as r:
             self.assertEqual((r.status, r.read()), (206, b'3456'))
         with self.assertRaises(HTTPError) as result:

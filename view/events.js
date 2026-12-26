@@ -42,6 +42,11 @@ function updatePrefs(data) {
   else if (favoritesChanged) {
     for (const card of document.querySelectorAll('.tile'))
       if (previous.has(card._id) !== likes.has(card._id)) card._favorite();
+    const hero = $('feature').firstElementChild;
+    if (hero?._file) {
+      featureId = uid(hero._file);
+      renderContinue(false, wall.cards);
+    }
   }
   if (favoritesChanged || locale !== uiLocale)
     for (const b of document.querySelectorAll('.like-btn')) b._favorite();
@@ -69,6 +74,7 @@ function applyLibrary(data) {
   applyPrefs(data.cinema);
   renderSources(data.sources);
   buildGroups();
+  indexMovieCollections(data.movieCollections || []);
   applyProgress(data);
   renderExcluded(data.excluded || []);
   renderLaunch(data.launch);
@@ -175,6 +181,9 @@ function bindNavigation() {
     if (e.key === 'Escape' && openedPath && !document.querySelector('dialog[open]')) {
       e.preventDefault();
       closeDetail();
+    } else if (e.key === 'Escape' && currentSet && !openedPath && !filtersOpen &&
+               !e.defaultPrevented && !document.querySelector('dialog[open]')) {
+      leaveCollection();
     }
   });
   $('search').oninput = () => {
@@ -210,10 +219,15 @@ function applyWatchDelta({ changes }) {
   if (!changed.size) return;
   updateContinue(changes, previous);
   for (const id of changed) wallPosters.get(id)?.();
+  refreshCollectionWatch(changes);
   const current = filesByPath.get(openedPath);
   if (current && changed.has(uid(current))) refreshDetailWatch(previous);
 }
 function connectHost() {
+  function showError(message) {
+    $('play-error-text').textContent = message;
+    $('play-error').showModal();
+  }
   const refreshSelected = (d, association = false) => {
     if (d.path !== openedPath) return;
     if (d.error) {
@@ -248,15 +262,14 @@ function connectHost() {
     'quark-error': quarkError,
     'quark-updated': updateQuark,
     'quark-wait': (on) => { $('quark-wait').hidden = !on; },
-    'play-error': (message) => {
-      $('play-error-text').textContent = message;
-      $('play-error').showModal();
-    },
+    'collection-error': showError,
+    'play-error': showError,
     launch: renderLaunch,
     'poster-ready': (d) => posterReady(d.key),
     candidates: showCandidates,
     association: (d) => refreshSelected(d, true),
     'local-saved': refreshSelected,
+    'collection-saved': collectionSaved,
     'cache-pruned': () => {
       artCache.clear();
       seasonDetails = {};

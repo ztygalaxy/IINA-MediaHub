@@ -82,6 +82,35 @@ test('HLS offers opaque local paths and never exposes an upstream address', asyn
   assert.equal((await read(prefix + '1.m4s?other')).status, 404);
 });
 
+test('paused local DAV transcodes stay available without requesting media until the player returns', async () => {
+  const realNow = Date.now;
+  let clock = realNow();
+  Date.now = () => clock;
+  try {
+    let upstream = 0;
+    const query = async () => {
+      upstream++;
+      return reply(206, 'abcd', { 'content-range': 'bytes 0-3/4' });
+    };
+    const { streamToken } = await issue([variant('high')], query, signal);
+    const url = '/' + streamToken.split('.')[0] + '/video.mp4';
+    for (let i = 0; i < 15; i++) {
+      clock += 4 * 60000;
+      const response = await read(url + '/keepalive');
+      assert.equal(response.status, 204);
+      assert.equal(response.data, '');
+      assert.deepEqual(response.notifications, []);
+    }
+    assert.equal(upstream, 1);
+    assert.equal((await read(url, 'bytes=0-3')).data, 'abcd');
+    clock += 21 * 60000;
+    assert.equal((await read(url + '/keepalive')).status, 404);
+    assert.equal((await read(url)).status, 404);
+  } finally {
+    Date.now = realNow;
+  }
+});
+
 test('playlist and redirects cannot send playback requests outside the authorized media hosts', async () => {
   for (const next of ['http://127.0.0.1/secret', 'https://untrusted.invalid/x', 'file:///etc/passwd']) {
     for (const redirect of [true, false]) {

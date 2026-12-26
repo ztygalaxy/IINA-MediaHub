@@ -34,18 +34,35 @@ function openTileMenu(card, x, y, keyboard) {
   const change = entry(tr('调整分类'), 'grid', () => expand(true));
   change.setAttribute('aria-haspopup', 'menu');
   change.append(icon('next'));
-  main.append(
-    change,
-    entry(tr('编辑资料'), 'edit', () => {
-      closeTileMenu();
-      openDetail(card._file, { trigger: card, edit: true });
-    }),
-  );
-  const { target } = detailDestination(card._file, groupFor(card._file));
-  if (!target.path.startsWith('quark://')) main.append(entry(tr('在 Finder 中显示'), 'reveal', () => {
-    closeTileMenu(true);
-    send('reveal', { path: target.path });
-  }));
+  const filmSet = card._file.movieSet;
+  if (filmSet) {
+    main.append(
+      entry(tr('打开合集'), 'collection', () => { closeTileMenu(); enterCollection(filmSet); }),
+      change,
+      entry(tr('编辑合集'), 'edit', () => { closeTileMenu(true); editCollection(filmSet); }),
+      entry(tr('解散合集'), 'close', () => { closeTileMenu(true); dissolveCollection(filmSet); }),
+    );
+  } else {
+    main.append(
+      change,
+      entry(tr('编辑资料'), 'edit', () => {
+        closeTileMenu();
+        openDetail(card._file, { trigger: card, edit: true });
+      }),
+    );
+    if (!isSeries(card._file)) {
+      const set = movieMembership.get(card._file.path);
+      main.append(entry(tr(set ? '编辑合集' : '加入合集…'), 'collection', () => {
+        closeTileMenu(true);
+        editCollection(set, set ? null : card._file);
+      }));
+    }
+    const { target } = detailDestination(card._file, groupFor(card._file));
+    if (!target.path.startsWith('quark://')) main.append(entry(tr('在 Finder 中显示'), 'reveal', () => {
+      closeTileMenu(true);
+      send('reveal', { path: target.path });
+    }));
+  }
 
   let collapseTimer;
   function collapse() {
@@ -56,13 +73,16 @@ function openTileMenu(card, x, y, keyboard) {
   function expand(focus) {
     clearTimeout(collapseTimer);
     if (choices.hidden) {
-      const group = groupFor(card._file);
-      choices.replaceChildren(...categories.map(c => {
+      const group = filmSet ? filmSet.files : groupFor(card._file);
+      const targets = filmSet ? movieCategoryOptions() : categories;
+      choices.replaceChildren(...targets.map(c => {
         const current = group.every(f => f.category === c.id);
         const label = categoryName(c);
         const item = entry(label, 'check', () => {
           closeTileMenu(true);
-          if (!current) send('item-category', { category: c.id, paths: group.map(f => f.path) });
+          if (current) return;
+          if (filmSet) assignCollection(filmSet, c.id);
+          else send('item-category', { category: c.id, paths: group.map(f => f.path) });
         }, 'menuitemradio');
         item.title = label;
         item.setAttribute('aria-checked', String(current));
@@ -119,7 +139,7 @@ function openTileMenu(card, x, y, keyboard) {
   activeTileMenu = { card, layer };
   document.body.append(layer);
   placeTileMenu(main, x, y);
-  (keyboard ? change : main).focus({ preventScroll: true });
+  (keyboard ? main.firstElementChild : main).focus({ preventScroll: true });
 }
 
 function bindTileMenu() {

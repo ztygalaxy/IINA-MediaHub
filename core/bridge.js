@@ -43,6 +43,7 @@ function send() {
     quark: quarkState(),
     roots,
     categories,
+    movieCollections: movieCollections(),
     excluded,
     report,
     meta: displayMeta(),

@@ -153,9 +153,41 @@
   width: 1.4em;
   height: 1.4em;
 }
-#iina-cinema .cin .hero {
+#iina-cinema .cin #feature {
   position: relative;
   isolation: isolate;
+}
+/* Keep this layer mounted across slides so even rapid switches blend from
+   the currently displayed color. It sits above the scrim, below the text. */
+#iina-cinema .cin #feature:not(:empty)::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  background-color: var(--hero-tint, transparent);
+  /* The radial glow extends past the banner. Fade it out before the shelf. */
+  --glow-mask:
+    radial-gradient(ellipse 57% 65% at 16% 44%, black, transparent),
+    linear-gradient(to top, transparent 3%, #0003 10%, #000c 22%, black 30%);
+  -webkit-mask-image: var(--glow-mask);
+  -webkit-mask-composite: source-in;
+  mask-image: var(--glow-mask);
+  mask-composite: intersect;
+  opacity: 0.22;
+  transition: background-color 560ms ease-in-out;
+}
+#iina-cinema .cin .pick-reason {
+  color: #e0dfdf;
+  color: color-mix(in srgb, var(--hero-tint, #babcc4) 34%, white);
+  font-weight: 600;
+}
+@media (prefers-reduced-motion: reduce) {
+  #iina-cinema .cin #feature:not(:empty)::after {
+    transition: none;
+  }
+}
+#iina-cinema .cin .hero {
+  position: relative;
   display: flex;
   align-items: center;
   padding: 7.1cqw var(--space) 3.4cqw;
@@ -165,7 +197,7 @@
 #iina-cinema .cin .hero > img {
   position: absolute;
   inset: 0;
-  z-index: -2;
+  z-index: 0;
   object-position: center 46%;
   filter: brightness(1.14);
 }
@@ -178,7 +210,7 @@
   content: '';
   position: absolute;
   inset: 0;
-  z-index: -1;
+  z-index: 0;
   background:
     linear-gradient(0deg, #0b0c0f, rgba(11, 12, 15, 0.46) 16%, transparent 47%, rgba(0, 0, 0, 0.45)),
     linear-gradient(
@@ -202,6 +234,7 @@
     linear-gradient(90deg, #08090b 0%, rgba(6, 7, 9, 0.66) 23%, rgba(6, 7, 9, 0) 51%);
 }
 #iina-cinema .cin .story {
+  z-index: 1;
   max-width: 37.2cqw;
   display: flex;
   flex-direction: column;
@@ -300,6 +333,7 @@
 }
 #iina-cinema .cin .switches {
   position: absolute;
+  z-index: 1;
   bottom: 3.6cqw;
   right: var(--space);
   display: flex;

@@ -35,6 +35,7 @@
       </section>
       <section class="shelf" id="collection">
         <div class="wall-head">
+          <div id="collection-navigation"></div>
           <h2 class="sec" id="section-name">我的片库</h2>
           <span id="count" class="counter" aria-live="polite"></span><span class="spacer"></span>
           <div id="filter-action"></div>
@@ -49,6 +50,40 @@
 </div>
 
 <!-- settings -->
+<dialog id="collection-editor" aria-labelledby="collection-heading">
+  <form id="collection-form">
+    <header class="row">
+      <h2 id="collection-heading"></h2>
+      <span class="spacer"></span>
+      <button type="button" class="secondary sm" id="collection-dissolve">解散合集</button>
+    </header>
+    <div class="collection-fields">
+      <select id="collection-choice" aria-label="选择合集"></select>
+      <input id="collection-name" required maxlength="80" placeholder="合集名称" aria-label="合集名称" autocomplete="off" />
+    </div>
+    <input type="search" id="collection-search" placeholder="搜索此分类中的电影…" aria-label="搜索此分类中的电影" />
+    <div class="row collection-list-head">
+      <span id="collection-selected" aria-live="polite"></span>
+      <span class="spacer"></span>
+      <button type="button" id="collection-all"></button>
+    </div>
+    <div id="collection-list"></div>
+    <footer class="row">
+      <span id="collection-info" class="spacer" role="status"></span>
+      <button type="button" class="secondary" id="collection-cancel">取消</button>
+      <button id="collection-save" type="submit">保存</button>
+    </footer>
+  </form>
+</dialog>
+<dialog id="collection-confirm" aria-labelledby="collection-confirm-heading">
+  <h3 id="collection-confirm-heading"></h3>
+  <p>影片会单独显示，文件、收藏和观看进度都会保留。</p>
+  <div class="row">
+    <span class="spacer" id="collection-alert" role="alert"></span>
+    <button class="secondary" id="collection-keep" autofocus>取消</button>
+    <button id="collection-accept">解散合集</button>
+  </div>
+</dialog>
 <div id="overlay" class="overlay" hidden></div>
 <div id="quark-wait" role="status" hidden>正在打开夸克网盘视频…</div>
 <dialog id="manual-edits" aria-labelledby="manual-heading" aria-describedby="manual-fields">
